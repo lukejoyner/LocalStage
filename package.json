@@ -15,7 +15,8 @@
     "desktop:dev": "npm run build && electron apps/desktop/main.cjs",
     "desktop:pack": "npm run build && electron-builder --dir",
     "desktop:dist": "npm run build && electron-builder",
-    "desktop:portable": "npm run build && electron-builder --win portable"
+    "desktop:portable": "npm run build && electron-builder --win portable",
+    "start": "npm run dev"
   },
   "main": "apps/desktop/main.cjs",
   "build": {

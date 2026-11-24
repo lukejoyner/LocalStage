@@ -121,6 +121,18 @@ docs/
 
 Packaged builds include Electron, Express, SQLite, PDF/CSV services, and the web application. The end user does not need Node.js or npm. Projects are stored in the operating system's per-user application data directory.
 
+## One-Click Browser Launch
+
+Windows users can double-click `Start-StagePlot.bat`. The launcher installs dependencies if needed, starts the API and Vite server, waits for readiness, and opens `http://localhost:5173`.
+
+PowerShell alternative:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-StagePlot.ps1
+```
+
+To stop the servers, close the launcher terminal.
+
 ## Setup
 
 Requirements:
