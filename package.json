@@ -1,0 +1,71 @@
+{
+  "name": "stageplot-pro",
+  "version": "0.1.0",
+  "description": "Production stage plots and patch information",
+  "author": "StagePlot Pro",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,green \"npm run dev -w @stageplot/web\" \"npm run dev -w @stageplot/api\"",
+    "build": "npm run build -w @stageplot/shared && npm run build -w @stageplot/api && npm run build -w @stageplot/web",
+    "typecheck": "npm run typecheck -w @stageplot/shared && npm run typecheck -w @stageplot/api && npm run typecheck -w @stageplot/web",
+    "desktop:dev": "npm run build && electron apps/desktop/main.cjs",
+    "desktop:pack": "npm run build && electron-builder --dir",
+    "desktop:dist": "npm run build && electron-builder",
+    "desktop:portable": "npm run build && electron-builder --win portable"
+  },
+  "main": "apps/desktop/main.cjs",
+  "build": {
+    "appId": "com.stageplotpro.desktop",
+    "productName": "StagePlot Pro",
+    "directories": {
+      "output": "release-dist"
+    },
+    "files": [
+      "apps/desktop/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "apps/api/dist",
+        "to": "app/api"
+      },
+      {
+        "from": "apps/web/dist",
+        "to": "app/web/dist"
+      },
+      {
+        "from": "node_modules",
+        "to": "app/node_modules"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "StagePlot-Pro-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "StagePlot-Pro-Portable-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "devDependencies": {
+    "@types/pdfkit": "^0.17.7",
+    "concurrently": "^9.2.1",
+    "electron": "^39.2.6",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "pdfkit": "^0.21.0"
+  }
+}

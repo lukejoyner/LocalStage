@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/*.db
+data/*.db-* 
+data/*.pdf
+data/*.csv
+data/*.zip
+apps/api/data/
+apps/web/*.tsbuildinfo
+apps/web/vite.config.js
+apps/web/vite.config.d.ts
+.env
+*.log
+*.tsbuildinfo
+release/
+release-dist/
+.DS_Store

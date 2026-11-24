@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "Segoe UI", sans-serif;
+  color: #e8edf2;
+  background: #101318;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+button, input, textarea, select { font: inherit; }
+
+@layer components {
+  .toolbar-button { @apply mr-1 flex h-8 items-center gap-1.5 rounded px-2 text-xs text-slate-300 hover:bg-slate-700/50 hover:text-white; }
+  .toolbar-icon { @apply mr-1 flex h-8 w-8 items-center justify-center rounded text-slate-400 hover:bg-slate-700/50 hover:text-white; }
+  .toolbar-icon svg, .toolbar-button svg { @apply h-4 w-4; }
+  .field-label { @apply mb-3 block text-xs text-slate-400; }
+  .field-input { @apply mt-1 w-full rounded border border-line bg-ink px-2 py-2 text-sm text-slate-100 outline-none focus:border-signal; }
+}
+
+.react-flow__background { background-color: #11151a; }
+.react-flow__node { border: 0; }
+.react-flow__controls button { border-bottom-color: #303741; background: #171b21; color: #cbd5e1; }
+.react-flow__controls button:hover { background: #303741; }
+.react-flow__minimap { background: #171b21; }
