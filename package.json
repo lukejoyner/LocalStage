@@ -1,8 +1,8 @@
 {
   "name": "stageplot-pro",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Production stage plots and patch information",
-  "author": "StagePlot Pro",
+  "author": "Local Stage",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -21,13 +21,15 @@
   "main": "apps/desktop/main.cjs",
   "build": {
     "appId": "com.stageplotpro.desktop",
-    "productName": "StagePlot Pro",
+    "productName": "Local Stage",
     "directories": {
       "output": "release-dist"
     },
     "files": [
       "apps/desktop/**/*",
-      "package.json"
+      "package.json",
+      "!**/@stageplot/api/data/**",
+      "!**/stageplot.db*"
     ],
     "extraResources": [
       {
@@ -40,18 +42,26 @@
       },
       {
         "from": "node_modules",
-        "to": "app/node_modules"
+        "to": "app/node_modules",
+        "filter": [
+          "**/*",
+          "!@stageplot/api",
+          "!@stageplot/api/**",
+          "!**/@stageplot/api/data/**",
+          "!**/stageplot.db*"
+        ]
       }
     ],
     "win": {
+      "icon": "apps/desktop/local-stage.ico",
       "target": [
         "nsis",
         "portable"
       ],
-      "artifactName": "StagePlot-Pro-Setup-${version}.${ext}"
+      "artifactName": "Local-Stage-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "StagePlot-Pro-Portable-${version}.exe"
+      "artifactName": "Local-Stage-Portable-${version}.exe"
     },
     "nsis": {
       "oneClick": false,

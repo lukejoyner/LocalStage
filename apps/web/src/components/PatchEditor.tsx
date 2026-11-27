@@ -25,11 +25,14 @@ export function PatchEditor({ onClose }: Props) {
   const [importError, setImportError] = useState('');
 
   const validationCount = useMemo(() => {
-    const channelCounts = new Map<number, number>();
-    project.patchEntries.forEach((entry) => channelCounts.set(entry.channelNumber, (channelCounts.get(entry.channelNumber) ?? 0) + 1));
+    const patchNumberCounts = new Map<string, number>();
+    project.patchEntries.forEach((entry) => {
+      const patchNumber = entry.channelNumber.trim().toUpperCase();
+      patchNumberCounts.set(patchNumber, (patchNumberCounts.get(patchNumber) ?? 0) + 1);
+    });
     return project.patchEntries.filter((entry) =>
-      !Number.isInteger(entry.channelNumber) || entry.channelNumber < 1 ||
-      (channelCounts.get(entry.channelNumber) ?? 0) > 1 ||
+      !entry.channelNumber.trim() || entry.channelNumber.length > 32 ||
+      (patchNumberCounts.get(entry.channelNumber.trim().toUpperCase()) ?? 0) > 1 ||
       !entry.source.trim() || !entry.destination.trim() ||
       !entry.cableType.trim() || !entry.signalType.trim()
     ).length;
@@ -38,7 +41,7 @@ export function PatchEditor({ onClose }: Props) {
   const addRow = () => {
     addPatchEntry({
       id: crypto.randomUUID(),
-      channelNumber: project.patchEntries.length + 1,
+      channelNumber: String(project.patchEntries.length + 1),
       source: '',
       destination: '',
       cableType: '',
@@ -78,7 +81,7 @@ export function PatchEditor({ onClose }: Props) {
         <header className="flex h-12 shrink-0 items-center border-b border-line px-4">
           <ListPlus className="mr-2 h-4 w-4 text-signal" />
           <h2 className="text-sm font-semibold">Patch List</h2>
-          <span className="ml-3 rounded bg-ink px-2 py-1 text-xs text-slate-400">{project.patchEntries.length} channels</span>
+          <span className="ml-3 rounded bg-ink px-2 py-1 text-xs text-slate-400">{project.patchEntries.length} patch legs</span>
           {validationCount > 0 && <span className="ml-2 rounded bg-amber-950/60 px-2 py-1 text-xs text-amber-300">{validationCount} rows need review</span>}
           <button className="ml-auto text-slate-400 hover:text-white" onClick={onClose} title="Close patch editor"><X className="h-4 w-4" /></button>
         </header>
@@ -105,9 +108,9 @@ export function PatchEditor({ onClose }: Props) {
           <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-ink text-left text-slate-400">
               <tr>
-                <th className="w-20 border-b border-line px-3 py-2">Channel</th>
-                <th className="border-b border-line px-3 py-2">Source</th>
-                <th className="border-b border-line px-3 py-2">Destination</th>
+                <th className="w-24 border-b border-line px-3 py-2">Patch #</th>
+                <th className="border-b border-line px-3 py-2">From</th>
+                <th className="border-b border-line px-3 py-2">To</th>
                 <th className="w-32 border-b border-line px-3 py-2">Cable</th>
                 <th className="w-32 border-b border-line px-3 py-2">Signal</th>
                 <th className="min-w-40 border-b border-line px-3 py-2">Notes</th>
@@ -118,7 +121,7 @@ export function PatchEditor({ onClose }: Props) {
               {project.patchEntries.map((entry) => (
                 <tr key={entry.id} className="group border-b border-line/70 hover:bg-ink/60">
                   <td className="px-2 py-1">
-                    <input className="h-8 w-14 rounded border border-line bg-ink px-2 text-slate-100" type="number" min="1" value={entry.channelNumber} onChange={(event) => updatePatchEntry(entry.id, { channelNumber: Number(event.target.value) })} />
+                    <input className="h-8 w-16 rounded border border-line bg-ink px-2 text-slate-100" type="text" maxLength={32} placeholder="A1" aria-label="Patch number" value={entry.channelNumber ?? ''} onChange={(event) => updatePatchEntry(entry.id, { channelNumber: event.target.value })} />
                   </td>
                   <td className="px-2 py-1"><input className="h-8 w-full rounded border border-transparent bg-transparent px-2 text-slate-100 hover:border-line focus:border-signal focus:bg-ink" value={entry.source ?? ''} onChange={(event) => updatePatchEntry(entry.id, { source: event.target.value })} /></td>
                   <td className="px-2 py-1"><input className="h-8 w-full rounded border border-transparent bg-transparent px-2 text-slate-100 hover:border-line focus:border-signal focus:bg-ink" value={entry.destination ?? ''} onChange={(event) => updatePatchEntry(entry.id, { destination: event.target.value })} /></td>

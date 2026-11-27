@@ -19,7 +19,7 @@ if (-not (Test-Path 'node_modules')) {
     }
 }
 
-Write-Host 'Starting StagePlot Pro...' -ForegroundColor Cyan
+Write-Host 'Starting Local Stage...' -ForegroundColor Cyan
 $server = Start-Process -FilePath 'npm.cmd' -ArgumentList 'run', 'dev' -WorkingDirectory $projectRoot -PassThru
 
 $ready = $false
@@ -43,7 +43,7 @@ if (-not $ready) {
 }
 
 Start-Process 'http://localhost:5173'
-Write-Host 'StagePlot Pro is running at http://localhost:5173' -ForegroundColor Green
+Write-Host 'Local Stage is running at http://localhost:5173' -ForegroundColor Green
 Write-Host 'Close this window to stop the launcher process.' -ForegroundColor DarkGray
 
 try {

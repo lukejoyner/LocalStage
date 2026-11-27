@@ -26,3 +26,9 @@ button, input, textarea, select { font: inherit; }
 .react-flow__controls button { border-bottom-color: #303741; background: #171b21; color: #cbd5e1; }
 .react-flow__controls button:hover { background: #303741; }
 .react-flow__minimap { background: #171b21; }
+.area-draw-mode .react-flow__pane { cursor: crosshair; }
+.react-flow__node-area { pointer-events: none !important; }
+.hide-node-labels .equipment-node-label { display: none; }
+.react-flow__node-area .area-node-label,
+.react-flow__node-area .react-flow__resize-control { pointer-events: auto !important; }
+.area-node-label { text-shadow: 0 1px 2px #101318, 0 -1px 2px #101318, 1px 0 2px #101318, -1px 0 2px #101318; }

@@ -4,13 +4,17 @@ export function PropertiesInspector() {
   const {
     project,
     selectedEquipmentId,
+    selectedAreaId,
     selectedConnectionId,
     updateProjectField,
     updateEquipment,
+    updateArea,
+    removeArea,
     updateConnection,
     removeConnection
   } = useEditorStore();
   const selectedEquipment = project.equipment.find((item) => item.id === selectedEquipmentId);
+  const selectedArea = project.areas.find((item) => item.id === selectedAreaId);
   const selectedConnection = project.connections.find((item) => item.id === selectedConnectionId);
 
   const sourceEquipment = selectedConnection
@@ -182,6 +186,37 @@ export function PropertiesInspector() {
               <input className="field-input" type="number" value={Math.round(selectedEquipment.positionY)} onChange={(event) => updateEquipment(selectedEquipment.id, { positionY: Number(event.target.value) })} />
             </label>
           </div>
+        </>
+      ) : selectedArea ? (
+        <>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Area</h2>
+          <label className="field-label">Label
+            <input className="field-input" value={selectedArea.label} onChange={(event) => updateArea(selectedArea.id, { label: event.target.value })} />
+          </label>
+          <label className="field-label">Border style
+            <select className="field-input" value={selectedArea.lineStyle} onChange={(event) => updateArea(selectedArea.id, { lineStyle: event.target.value as 'solid' | 'dashed' })}>
+              <option value="solid">Solid</option>
+              <option value="dashed">Dashed</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="field-label">X
+              <input className="field-input" type="number" value={Math.round(selectedArea.positionX)} onChange={(event) => updateArea(selectedArea.id, { positionX: Number(event.target.value) })} />
+            </label>
+            <label className="field-label">Y
+              <input className="field-input" type="number" value={Math.round(selectedArea.positionY)} onChange={(event) => updateArea(selectedArea.id, { positionY: Number(event.target.value) })} />
+            </label>
+            <label className="field-label">Width
+              <input className="field-input" type="number" min="60" value={Math.round(selectedArea.width)} onChange={(event) => updateArea(selectedArea.id, { width: Math.max(60, Number(event.target.value)) })} />
+            </label>
+            <label className="field-label">Height
+              <input className="field-input" type="number" min="40" value={Math.round(selectedArea.height)} onChange={(event) => updateArea(selectedArea.id, { height: Math.max(40, Number(event.target.value)) })} />
+            </label>
+          </div>
+          <button
+            className="mt-2 h-9 w-full rounded border border-red-900/70 text-xs text-red-400 hover:bg-red-950/40"
+            onClick={() => removeArea(selectedArea.id)}
+          >Delete area</button>
         </>
       ) : (
         <>

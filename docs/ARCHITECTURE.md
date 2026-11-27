@@ -1,8 +1,8 @@
-# StagePlot Pro Architecture
+# Local Stage Architecture
 
 ## 1. Goals
 
-StagePlot Pro is a production tool for maintaining stage plots and patch records across audio, video, lighting, and network disciplines. The architecture prioritizes fast canvas editing, auditable project data, service boundaries, and a straightforward upgrade from SQLite to PostgreSQL.
+Local Stage is a production tool for maintaining stage plots and patch records across audio, video, lighting, and network disciplines. The architecture prioritizes fast canvas editing, auditable project data, service boundaries, and a straightforward upgrade from SQLite to PostgreSQL.
 
 ## 2. Technology Choices
 

@@ -1,8 +1,19 @@
 import PDFDocument from 'pdfkit';
-import type { Project } from '@stageplot/shared';
+import { getCableColor, routeOrthogonalConnections, type CableColorMap, type Project } from '@stageplot/shared';
 
-export function createStagePlotPdf(project: Project): Promise<Buffer> {
+interface PdfExportOptions {
+  showNodeLabels?: boolean;
+  minimumLaneSpacing?: number;
+  lineWeight?: number;
+  cableColors?: CableColorMap;
+}
+
+export function createStagePlotPdf(project: Project, options: PdfExportOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const showNodeLabels = options.showNodeLabels ?? true;
+    const minimumLaneSpacing = options.minimumLaneSpacing ?? 12;
+    const lineWeight = options.lineWeight ?? 1.5;
+    const pdfLineWeight = lineWeight * (2 / 3);
     const document = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, info: { Title: `${project.name} Stage Plot` } });
     const chunks: Buffer[] = [];
     document.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -32,12 +43,69 @@ export function createStagePlotPdf(project: Project): Promise<Buffer> {
     document.fillColor('#f8fafc').rect(canvasLeft, canvasTop, canvasWidth, canvasHeight).fill();
     document.strokeColor('#98a4b3').lineWidth(1).rect(canvasLeft, canvasTop, canvasWidth, canvasHeight).stroke();
 
-    const bounds = project.equipment.reduce((result, item) => ({
+    const connectorRatio = (equipment: typeof project.equipment[number], connectorId: string) => {
+      const index = equipment.connectors.findIndex((connector) => connector.id === connectorId);
+      if (index < 0 || equipment.connectors.length === 0) return 0.5;
+      return (index + 1) / (equipment.connectors.length + 1);
+    };
+
+    const connectionRoutes = project.connections.flatMap((connection) => {
+      const source = project.equipment.find((item) => item.id === connection.sourceEquipment);
+      const destination = project.equipment.find((item) => item.id === connection.destinationEquipment);
+      if (!source || !destination) return [];
+      return [{
+        id: connection.id,
+        sourceX: source.positionX + source.width,
+        sourceY: source.positionY + source.height * connectorRatio(source, connection.sourceConnector),
+        targetX: destination.positionX,
+        targetY: destination.positionY + destination.height * connectorRatio(destination, connection.destinationConnector)
+      }];
+    });
+    const connectionPaths = routeOrthogonalConnections(
+      connectionRoutes,
+      project.equipment.map((item) => ({
+        id: item.id,
+        positionX: item.positionX,
+        positionY: item.positionY,
+        width: item.width,
+        height: item.height
+      })),
+      minimumLaneSpacing
+    );
+    const unroutedConnections = connectionRoutes
+      .filter((route) => !connectionPaths.get(route.id)?.length)
+      .map((route) => route.id);
+    if (unroutedConnections.length > 0) {
+      throw new Error(`Could not route connections around equipment: ${unroutedConnections.join(', ')}.`);
+    }
+    const routePoints = [...connectionPaths.values()].flat();
+
+    const plotItems = [
+      ...project.equipment.map((item) => ({
+        positionX: item.positionX,
+        positionY: item.positionY,
+        width: item.width,
+        height: item.height
+      })),
+      ...project.areas.map((area) => ({
+        positionX: area.positionX,
+        positionY: area.positionY,
+        width: area.width,
+        height: area.height
+      })),
+      ...routePoints.map((point) => ({
+        positionX: point.x,
+        positionY: point.y,
+        width: 0,
+        height: 0
+      }))
+    ];
+    const bounds = plotItems.reduce((result, item) => ({
       minX: Math.min(result.minX, item.positionX),
       minY: Math.min(result.minY, item.positionY),
       maxX: Math.max(result.maxX, item.positionX + item.width),
       maxY: Math.max(result.maxY, item.positionY + item.height)
-    }), project.equipment.length ? {
+    }), plotItems.length ? {
       minX: Number.POSITIVE_INFINITY,
       minY: Number.POSITIVE_INFINITY,
       maxX: Number.NEGATIVE_INFINITY,
@@ -60,33 +128,41 @@ export function createStagePlotPdf(project: Project): Promise<Buffer> {
       y: offsetY + (positionY - bounds.minY) * scale
     });
 
-    const connectorRatio = (equipment: typeof project.equipment[number], connectorId: string) => {
-      const index = equipment.connectors.findIndex((connector) => connector.id === connectorId);
-      if (index < 0 || equipment.connectors.length === 0) return 0.5;
-      return (index + 1) / (equipment.connectors.length + 1);
-    };
+    for (const area of project.areas) {
+      const topLeft = mapPoint(area.positionX, area.positionY);
+      const width = area.width * scale;
+      const height = area.height * scale;
+      document.save();
+      document.lineWidth(1.5).strokeColor('#327e7b').fillColor('#45a29e').fillOpacity(0.06);
+      if (area.lineStyle === 'dashed') document.dash(6, { space: 4 });
+      document.roundedRect(topLeft.x, topLeft.y, width, height, 8).fillAndStroke();
+      if (area.lineStyle === 'dashed') document.undash();
+      document.restore();
+      document.fillColor('#164e63').fontSize(Math.max(7, 9 * scale)).text(
+        area.label || 'Area',
+        topLeft.x + 8,
+        topLeft.y + 6,
+        { width: Math.max(1, width - 16), ellipsis: true }
+      );
+    }
 
     for (const connection of project.connections) {
-      const source = project.equipment.find((item) => item.id === connection.sourceEquipment);
-      const destination = project.equipment.find((item) => item.id === connection.destinationEquipment);
-      if (!source || !destination) continue;
-      const sourceRatio = connectorRatio(source, connection.sourceConnector);
-      const destinationRatio = connectorRatio(destination, connection.destinationConnector);
-      const sourcePoint = mapPoint(source.positionX + source.width, source.positionY + source.height * sourceRatio);
-      const destinationPoint = mapPoint(destination.positionX, destination.positionY + destination.height * destinationRatio);
-      document.strokeColor(connection.signalType.toLowerCase().includes('network') ? '#16a34a' : '#2563eb')
-        .lineWidth(2)
-        .moveTo(sourcePoint.x, sourcePoint.y)
-        .lineTo(destinationPoint.x, destinationPoint.y)
-        .stroke();
+      const route = connectionPaths.get(connection.id);
+      if (!route?.length) continue;
+      const mappedRoute = route.map((point) => mapPoint(point.x, point.y));
+      const path = document.strokeColor(getCableColor(connection.cableType, options.cableColors))
+        .lineWidth(pdfLineWeight)
+        .moveTo(mappedRoute[0].x, mappedRoute[0].y);
+      for (const point of mappedRoute.slice(1)) path.lineTo(point.x, point.y);
+      path.stroke();
     }
 
     for (const item of project.equipment) {
       const topLeft = mapPoint(item.positionX, item.positionY);
       const x = topLeft.x;
       const y = topLeft.y;
-      const width = Math.max(24, item.width * scale);
-      const height = Math.max(18, item.height * scale);
+      const width = item.width * scale;
+      const height = item.height * scale;
       const colors: Record<string, string> = { Audio: '#164e63', Video: '#312e81', Lighting: '#7c2d12', Network: '#166534' };
       document.fillColor(colors[item.category] || '#475569').roundedRect(x, y, width, height, 4).fill();
       if (item.imageDataUrl?.startsWith('data:image/')) {
@@ -106,21 +182,25 @@ export function createStagePlotPdf(project: Project): Promise<Buffer> {
         const handleY = y + height * ((connectorIndex + 1) / (item.connectors.length + 1));
         if (connector.direction === 'input' || connector.direction === 'bidirectional') {
           document.fillColor('#d6a84b').circle(x, handleY, Math.max(2.5, 4 * scale)).fill();
-          document.fillColor('#7c2d12').fontSize(Math.max(5, 7 * scale)).text(
-            `${connector.label} · ${connector.connectorType}`,
-            Math.max(36, x - 58),
-            handleY - 3,
-            { width: Math.min(54, Math.max(20, x - 38)), align: 'right', ellipsis: true }
-          );
+          if (showNodeLabels) {
+            document.fillColor('#7c2d12').fontSize(Math.max(5, 7 * scale)).text(
+              `${connector.label} · ${connector.connectorType}`,
+              Math.max(36, x - 58),
+              handleY - 3,
+              { width: Math.min(54, Math.max(20, x - 38)), align: 'right', ellipsis: true }
+            );
+          }
         }
         if (connector.direction === 'output' || connector.direction === 'bidirectional') {
           document.fillColor('#45a29e').circle(x + width, handleY, Math.max(2.5, 4 * scale)).fill();
-          document.fillColor('#166534').fontSize(Math.max(5, 7 * scale)).text(
-            `${connector.label} · ${connector.connectorType}`,
-            x + width + 6,
-            handleY - 3,
-            { width: Math.min(54, 796 - (x + width)), align: 'left', ellipsis: true }
-          );
+          if (showNodeLabels) {
+            document.fillColor('#166534').fontSize(Math.max(5, 7 * scale)).text(
+              `${connector.label} · ${connector.connectorType}`,
+              x + width + 6,
+              handleY - 3,
+              { width: Math.min(54, 796 - (x + width)), align: 'left', ellipsis: true }
+            );
+          }
         }
       });
     }
@@ -146,11 +226,12 @@ export function createStagePlotPdf(project: Project): Promise<Buffer> {
     document.addPage({ size: 'A4', layout: 'landscape', margin: 36 });
     drawHeader(`${project.name} - Patch & Signal Flow`);
 
-    const sortedPatches = [...project.patchEntries].sort((a, b) => a.channelNumber - b.channelNumber);
+    const sortedPatches = [...project.patchEntries]
+      .sort((a, b) => a.channelNumber.localeCompare(b.channelNumber, undefined, { numeric: true, sensitivity: 'base' }));
     let patchY = 112;
-    document.fillColor('#334155').fontSize(9).text('CH', 36, patchY, { width: 30 });
-    document.text('SOURCE', 66, patchY, { width: 180 });
-    document.text('DESTINATION', 246, patchY, { width: 180 });
+    document.fillColor('#334155').fontSize(9).text('PATCH #', 36, patchY, { width: 50 });
+    document.text('FROM', 86, patchY, { width: 170 });
+    document.text('TO', 256, patchY, { width: 170 });
     document.text('CABLE', 426, patchY, { width: 100 });
     document.text('SIGNAL', 526, patchY, { width: 100 });
     document.text('NOTES', 626, patchY, { width: 170 });
@@ -163,9 +244,9 @@ export function createStagePlotPdf(project: Project): Promise<Buffer> {
         patchY = 112;
       }
       document.fillColor(patchIndex % 2 === 0 ? '#f8fafc' : '#eef2f7').rect(36, patchY - 4, 760, 20).fill();
-      document.fillColor('#1e293b').fontSize(8).text(String(patch.channelNumber), 36, patchY, { width: 30 });
-      document.text(patch.source, 66, patchY, { width: 180, ellipsis: true });
-      document.text(patch.destination, 246, patchY, { width: 180, ellipsis: true });
+      document.fillColor('#1e293b').fontSize(8).text(patch.channelNumber, 36, patchY, { width: 50, ellipsis: true });
+      document.text(patch.source, 86, patchY, { width: 170, ellipsis: true });
+      document.text(patch.destination, 256, patchY, { width: 170, ellipsis: true });
       document.text(patch.cableType, 426, patchY, { width: 100, ellipsis: true });
       document.text(patch.signalType, 526, patchY, { width: 100, ellipsis: true });
       document.text(patch.notes, 626, patchY, { width: 170, ellipsis: true });

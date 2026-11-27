@@ -29,13 +29,13 @@ export function EquipmentNode({ data, selected }: NodeProps) {
         return (
           <div key={connector.id}>
             {connector.kind === 'trunk' && (
-              <span className="pointer-events-none absolute left-1/2 top-1 -translate-x-1/2 rounded bg-amber-700 px-1 text-[8px] text-amber-50">
+              <span className="equipment-node-label pointer-events-none absolute left-1/2 top-1 -translate-x-1/2 rounded bg-amber-700 px-1 text-[8px] text-amber-50">
                 TRUNK {connector.trunkChannels || 0}
               </span>
             )}
             {(connector.direction === 'input' || connector.direction === 'bidirectional') && (
               <span
-                className="pointer-events-none absolute right-full mr-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-amber-200"
+                className="equipment-node-label pointer-events-none absolute right-full mr-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-amber-200"
                 style={{ top }}
               >
                 {connector.label} · {connector.connectorType}
@@ -52,7 +52,7 @@ export function EquipmentNode({ data, selected }: NodeProps) {
             )}
             {(connector.direction === 'output' || connector.direction === 'bidirectional') && (
               <span
-                className="pointer-events-none absolute left-full ml-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-[#45a29e]"
+                className="equipment-node-label pointer-events-none absolute left-full ml-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-[#45a29e]"
                 style={{ top }}
               >
                 {connector.label} · {connector.connectorType}

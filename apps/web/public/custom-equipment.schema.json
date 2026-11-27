@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local Stage custom equipment import",
+  "description": "Create a JSON file that matches this schema, then import it from the Local Stage equipment library.",
+  "type": "object",
+  "required": ["format", "version", "templates"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri-reference",
+      "default": "./custom-equipment.schema.json",
+      "description": "Keep this value when the schema file is beside your equipment JSON to enable editor assistance."
+    },
+    "format": {
+      "const": "stageplot-custom-equipment"
+    },
+    "version": {
+      "const": 1
+    },
+    "templates": {
+      "type": "array",
+      "description": "One or more custom equipment definitions.",
+      "items": {
+        "$ref": "#/$defs/equipmentTemplate"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "equipmentTemplate": {
+      "type": "object",
+      "required": ["name", "category", "width", "height", "connectors"],
+      "properties": {
+        "equipmentType": {
+          "type": "string",
+          "pattern": "^custom-",
+          "description": "Optional stable custom identifier. StagePlot generates one if omitted."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "category": {
+          "enum": ["Audio", "Video", "Lighting", "Network"]
+        },
+        "manufacturer": {
+          "type": "string",
+          "default": ""
+        },
+        "model": {
+          "type": "string",
+          "default": ""
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Equipment block width in editor units."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Equipment block height in editor units."
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "pattern": "^(|data:image/)",
+          "description": "Optional image data URL."
+        },
+        "connectors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/connector"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "connector": {
+      "type": "object",
+      "required": ["label", "connectorType", "direction"],
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "connectorType": {
+          "type": "string"
+        },
+        "direction": {
+          "enum": ["input", "output", "bidirectional"]
+        },
+        "kind": {
+          "enum": ["standard", "trunk"]
+        },
+        "trunkChannels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "$schema": "./custom-equipment.schema.json",
+      "format": "stageplot-custom-equipment",
+      "version": 1,
+      "templates": [
+        {
+          "name": "Custom Stage Box",
+          "category": "Audio",
+          "manufacturer": "Example Manufacturer",
+          "model": "SB-8",
+          "width": 130,
+          "height": 80,
+          "connectors": [
+            {
+              "label": "Input 1",
+              "connectorType": "XLR",
+              "direction": "input"
+            },
+            {
+              "label": "Output",
+              "connectorType": "EtherCON",
+              "direction": "output"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

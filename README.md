@@ -1,6 +1,6 @@
-# StagePlot Pro
+# Local Stage
 
-A full-stack web application for building live-production stage plots and patch information.
+A full-stack web application built with AI assistance for creating live-production stage plots and patch information.
 
 ## Phase 1 Status
 
@@ -36,9 +36,9 @@ Implemented:
 
 - Patch list editor in a focused workspace dialog
 - Automatic patch generation from canvas connections
-- Channel numbers with 1-N renumbering
+- Custom alphanumeric patch numbers with 1-N renumbering
 - Manual patch row creation and deletion
-- Editable source, destination, cable, signal, and notes fields
+- Editable From, To, cable, signal, and notes fields for each patch leg
 - Patch entries included in project save/load persistence
 
 ## Phase 4 Status
@@ -74,6 +74,9 @@ Implemented:
 - Equipment copy/paste with Ctrl/Cmd+C and Ctrl/Cmd+V
 - Custom equipment templates saved in browser local storage
 - Custom template save action in the equipment library
+- Versioned JSON project-file import and export
+- Global node-label visibility toggle, saved in browser storage; hides equipment connector/port labels on the canvas and PDF while preserving cable labels
+- Adjustable cable lane spacing, line weight, and cable-type colors, saved globally and applied to obstacle-aware orthogonal routes on the canvas and PDF
 - Phase 6 toolbar and workspace status
 
 ## Equipment Images and Multiple I/O
@@ -121,6 +124,8 @@ docs/
 
 Packaged builds include Electron, Express, SQLite, PDF/CSV services, and the web application. The end user does not need Node.js or npm. Projects are stored in the operating system's per-user application data directory.
 
+The configured native desktop installer targets are currently Windows NSIS and portable builds. On macOS and Linux, use the browser version from source as described below.
+
 ## One-Click Browser Launch
 
 Windows users can double-click `Start-StagePlot.bat`. The launcher installs dependencies if needed, starts the API and Vite server, waits for readiness, and opens `http://localhost:5173`.
@@ -133,23 +138,69 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-StagePlot.ps1
 
 To stop the servers, close the launcher terminal.
 
-## Setup
+## Install and Run from Source
 
-Requirements:
+The browser version can be run on Windows, macOS, or Linux. You will need Git and Node.js 20 or newer with npm 10 or newer. Install Node.js from [nodejs.org](https://nodejs.org/) or use a version manager. Install Git from [git-scm.com](https://git-scm.com/downloads) if it is not already available.
 
-- Node.js 20 or newer
-- npm 10 or newer
+```text
+node --version
+npm --version
+```
 
-Install and run:
+### Windows
+
+Install Git for Windows and Node.js, then open PowerShell, clone the repository, install dependencies, and start the web app and API:
 
 ```powershell
+git clone https://github.com/lukejoyner/StagePlot-Pro.git
+Set-Location StagePlot-Pro
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. The API runs on `http://localhost:4000`.
+Open `http://localhost:5173` in your browser. The API runs at `http://localhost:4000`. Press `Ctrl+C` in PowerShell to stop both development servers.
 
-Configuration is optional. Copy `.env.example` to `.env` and adjust:
+Alternatively, after cloning, double-click `Start-StagePlot.bat` to install dependencies if needed and launch the browser version.
+
+### macOS
+
+Install Node.js. If Git is not installed, install the Xcode Command Line Tools with `xcode-select --install` or install Git from the official site. Then open Terminal and run:
+
+```sh
+git clone https://github.com/lukejoyner/StagePlot-Pro.git
+cd StagePlot-Pro
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. Press `Control+C` in Terminal to stop both development servers.
+
+### Linux
+
+Install Git from your distribution's package manager (for example, `sudo apt install git` on Debian/Ubuntu). Install Node.js 20 or newer with npm 10 or newer from nodejs.org or a Node.js version manager; distribution packages may provide older versions. Then run these commands in a terminal:
+
+```sh
+git clone https://github.com/lukejoyner/StagePlot-Pro.git
+cd StagePlot-Pro
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser. Press `Ctrl+C` in the terminal to stop both development servers.
+
+### Native build tools
+
+Most installations use a prebuilt `better-sqlite3` binary. If `npm install` reports that it must compile `better-sqlite3`, install the native build tools for your platform and retry:
+
+- Ensure Python 3 is installed and available on `PATH` for `node-gyp`.
+- Windows: Visual Studio Build Tools with the **Desktop development with C++** workload.
+- macOS: Xcode Command Line Tools (`xcode-select --install`).
+- Debian/Ubuntu: `sudo apt install build-essential python3`.
+- Fedora: install the **Development Tools** group and `python3`.
+
+### Optional configuration and commands
+
+Configuration is optional. Copy `.env.example` to `.env` and adjust the values:
 
 ```text
 PORT=4000
@@ -157,9 +208,21 @@ WEB_ORIGIN=http://localhost:5173
 DATABASE_PATH=./data/stageplot.db
 ```
 
-Useful commands:
+PowerShell:
 
 ```powershell
+Copy-Item .env.example .env
+```
+
+macOS/Linux:
+
+```sh
+cp .env.example .env
+```
+
+Useful commands, run from the repository root:
+
+```sh
 npm run build
 npm run typecheck
 npm run dev

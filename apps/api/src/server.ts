@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Project } from '@stageplot/shared';
+import { getCableTypeKey, type CableColorMap, type CanvasArea, type Project } from '@stageplot/shared';
 import { createStagePlotPdf } from './export/pdfExport.js';
 import { createPatchCsv, parsePatchCsv } from './export/csvExport.js';
 
@@ -31,6 +31,7 @@ db.exec(`
     client TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     logo_data_url TEXT NOT NULL DEFAULT '',
+    areas_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -81,6 +82,8 @@ db.exec(`
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
     channel_number INTEGER NOT NULL,
+    -- Preserve exact patch IDs such as "A1" and "001" alongside the legacy numeric column.
+    patch_number TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL,
     destination TEXT NOT NULL,
     cable_type TEXT NOT NULL DEFAULT '',
@@ -100,6 +103,14 @@ db.exec(`
 
 db.prepare("DELETE FROM projects WHERE id = ''").run();
 
+const patchEntryColumns = db.prepare('PRAGMA table_info(patch_entries)').all() as Array<{ name: string }>;
+if (!patchEntryColumns.some((column) => column.name === 'patch_number')) {
+  db.transaction(() => {
+    db.exec("ALTER TABLE patch_entries ADD COLUMN patch_number TEXT NOT NULL DEFAULT ''");
+    db.exec('UPDATE patch_entries SET patch_number = CAST(channel_number AS TEXT)');
+  })();
+}
+
 const equipmentColumns = db.prepare('PRAGMA table_info(equipment)').all() as Array<{ name: string }>;
 if (!equipmentColumns.some((column) => column.name === 'image_data_url')) {
   db.exec("ALTER TABLE equipment ADD COLUMN image_data_url TEXT NOT NULL DEFAULT ''");
@@ -116,6 +127,9 @@ if (!connectorColumns.some((column) => column.name === 'trunk_channels')) {
 const projectColumns = db.prepare('PRAGMA table_info(projects)').all() as Array<{ name: string }>;
 if (!projectColumns.some((column) => column.name === 'logo_data_url')) {
   db.exec("ALTER TABLE projects ADD COLUMN logo_data_url TEXT NOT NULL DEFAULT ''");
+}
+if (!projectColumns.some((column) => column.name === 'areas_json')) {
+  db.exec("ALTER TABLE projects ADD COLUMN areas_json TEXT NOT NULL DEFAULT '[]'");
 }
 
 app.use(helmet({ crossOriginResourcePolicy: false }));
@@ -158,6 +172,15 @@ const projectSchema = z.object({
   client: z.string().default(''),
   notes: z.string().default(''),
   logoDataUrl: z.string().default(''),
+  areas: z.array(z.object({
+    id: z.string(),
+    label: z.string().default(''),
+    positionX: z.number(),
+    positionY: z.number(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+    lineStyle: z.enum(['solid', 'dashed']).default('solid')
+  })).default([]),
   equipment: z.array(equipmentSchema).default([]),
   connections: z.array(z.object({
     id: z.string(),
@@ -171,7 +194,10 @@ const projectSchema = z.object({
   })).default([]),
   patchEntries: z.array(z.object({
     id: z.string(),
-    channelNumber: z.number().int(),
+    channelNumber: z.union([
+      z.string().max(32),
+      z.number().int().transform(String)
+    ]),
     source: z.string(),
     destination: z.string(),
     cableType: z.string().default(''),
@@ -215,6 +241,7 @@ function getProject(id: string): Project | undefined {
 
   const connectionRows = db.prepare('SELECT * FROM connections WHERE project_id = ?').all(id) as any[];
   const patchRows = db.prepare('SELECT * FROM patch_entries WHERE project_id = ?').all(id) as any[];
+  const areas = JSON.parse(row.areas_json || '[]') as CanvasArea[];
 
   return {
     id: row.id,
@@ -224,6 +251,7 @@ function getProject(id: string): Project | undefined {
     client: row.client,
     notes: row.notes,
     logoDataUrl: row.logo_data_url || '',
+    areas,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     equipment,
@@ -239,7 +267,7 @@ function getProject(id: string): Project | undefined {
     })),
     patchEntries: patchRows.map((item) => ({
       id: item.id,
-      channelNumber: item.channel_number,
+      channelNumber: String(item.patch_number ?? item.channel_number),
       source: item.source,
       destination: item.destination,
       cableType: item.cable_type,
@@ -290,14 +318,14 @@ function saveProject(input: z.infer<typeof projectSchema>): Project {
 
   const transaction = db.transaction(() => {
     if (existing) {
-      db.prepare(`UPDATE projects SET name=?, venue=?, date=?, client=?, notes=?, logo_data_url=?, updated_at=? WHERE id=?`)
-        .run(project.name, project.venue, project.date, project.client, project.notes, project.logoDataUrl, now, id);
+      db.prepare(`UPDATE projects SET name=?, venue=?, date=?, client=?, notes=?, logo_data_url=?, areas_json=?, updated_at=? WHERE id=?`)
+        .run(project.name, project.venue, project.date, project.client, project.notes, project.logoDataUrl, JSON.stringify(project.areas), now, id);
       db.prepare('DELETE FROM equipment WHERE project_id = ?').run(id);
       db.prepare('DELETE FROM connections WHERE project_id = ?').run(id);
       db.prepare('DELETE FROM patch_entries WHERE project_id = ?').run(id);
     } else {
-      db.prepare(`INSERT INTO projects (id, name, venue, date, client, notes, logo_data_url, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, project.name, project.venue, project.date, project.client, project.notes, project.logoDataUrl, now, now);
+      db.prepare(`INSERT INTO projects (id, name, venue, date, client, notes, logo_data_url, areas_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, project.name, project.venue, project.date, project.client, project.notes, project.logoDataUrl, JSON.stringify(project.areas), now, now);
     }
 
     for (const item of project.equipment) {
@@ -326,9 +354,9 @@ function saveProject(input: z.infer<typeof projectSchema>): Project {
 
     for (const patch of project.patchEntries) {
       db.prepare(`INSERT INTO patch_entries
-        (id, project_id, channel_number, source, destination, cable_type, signal_type, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
-          patch.id, id, patch.channelNumber, patch.source, patch.destination,
+        (id, project_id, channel_number, patch_number, source, destination, cable_type, signal_type, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          patch.id, id, patch.channelNumber, patch.channelNumber, patch.source, patch.destination,
           patch.cableType, patch.signalType, patch.notes
         );
     }
@@ -440,22 +468,22 @@ app.post('/api/v1/projects/:id/patch-import', (request, response) => {
 
   try {
     const entries = parsePatchCsv(request.body);
-    const channels = entries.map((entry) => entry.channelNumber);
-    if (new Set(channels).size !== channels.length) {
-      return response.status(400).json({ error: 'Patch import contains duplicate channel numbers' });
+    const patchNumbers = entries.map((entry) => entry.channelNumber.trim().toUpperCase());
+    if (new Set(patchNumbers).size !== patchNumbers.length) {
+      return response.status(400).json({ error: 'Patch import contains duplicate patch numbers' });
     }
     const missing = entries.findIndex((entry) => !entry.source.trim() || !entry.destination.trim());
     if (missing >= 0) {
-      return response.status(400).json({ error: `Row ${missing + 2}: source and destination are required` });
+      return response.status(400).json({ error: `Row ${missing + 2}: from and to are required` });
     }
 
     const transaction = db.transaction(() => {
       db.prepare('DELETE FROM patch_entries WHERE project_id = ?').run(project.id);
       for (const patch of entries) {
         db.prepare(`INSERT INTO patch_entries
-          (id, project_id, channel_number, source, destination, cable_type, signal_type, notes)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
-            patch.id, project.id, patch.channelNumber, patch.source, patch.destination,
+          (id, project_id, channel_number, patch_number, source, destination, cable_type, signal_type, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+            patch.id, project.id, patch.channelNumber, patch.channelNumber, patch.source, patch.destination,
             patch.cableType, patch.signalType, patch.notes
           );
       }
@@ -467,11 +495,48 @@ app.post('/api/v1/projects/:id/patch-import', (request, response) => {
   }
 });
 
+function parseCableColorMap(value: unknown): CableColorMap | null {
+  if (typeof value !== 'string' || value.length > 8192) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+
+  const entries = Object.entries(parsed);
+  if (entries.length > 64) return null;
+  const colors: CableColorMap = {};
+  for (const [type, color] of entries) {
+    if (!type.trim() || type.length > 128 || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) {
+      return null;
+    }
+    const key = getCableTypeKey(type);
+    if (Object.prototype.hasOwnProperty.call(colors, key)) return null;
+    colors[key] = color;
+  }
+  return colors;
+}
+
 app.get('/api/v1/projects/:id/pdf', async (request, response, next) => {
   try {
     const project = getProject(request.params.id);
     if (!project) return response.status(404).json({ error: 'Project not found' });
-    const pdf = await createStagePlotPdf(project);
+    const minimumLaneSpacing = request.query.minimumLaneSpacing === undefined ? 12 : Number(request.query.minimumLaneSpacing);
+    const lineWeight = request.query.lineWeight === undefined ? 1.5 : Number(request.query.lineWeight);
+    const cableColors = request.query.cableColors === undefined ? {} : parseCableColorMap(request.query.cableColors);
+    if (!Number.isFinite(minimumLaneSpacing) || minimumLaneSpacing < 8 || minimumLaneSpacing > 32 ||
+      !Number.isFinite(lineWeight) || lineWeight < 0.5 || lineWeight > 3) {
+      return response.status(400).json({ error: 'Invalid cable style settings' });
+    }
+    if (cableColors === null) return response.status(400).json({ error: 'Invalid cable colors' });
+    const pdf = await createStagePlotPdf(project, {
+      showNodeLabels: request.query.showNodeLabels !== 'false',
+      minimumLaneSpacing,
+      lineWeight,
+      cableColors
+    });
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Disposition', `attachment; filename="${project.name.replace(/[^a-z0-9-_ ]/gi, '_')}.pdf"`);
     return response.send(pdf);
@@ -526,5 +591,5 @@ app.use((error: unknown, _request: Request, response: Response, _next: NextFunct
 });
 
 app.listen(port, () => {
-  console.log(`StagePlot API listening on http://localhost:${port}`);
+  console.log(`Local Stage API listening on http://localhost:${port}`);
 });

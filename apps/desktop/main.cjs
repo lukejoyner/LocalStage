@@ -26,7 +26,7 @@ function waitForServer(attempts = 80) {
     let remaining = attempts;
     const retry = () => {
       remaining -= 1;
-      if (remaining <= 0) return reject(new Error('StagePlot API did not start'));
+      if (remaining <= 0) return reject(new Error('Local Stage API did not start'));
       setTimeout(check, 100);
     };
 
@@ -74,7 +74,8 @@ async function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'StagePlot Pro',
+    title: 'Local Stage',
+    icon: path.join(__dirname, 'local-stage.ico'),
     backgroundColor: '#101318',
     autoHideMenuBar: true,
     webPreferences: {

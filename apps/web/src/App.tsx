@@ -1,16 +1,103 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, type Edge, type Node, type OnNodesChange, type ReactFlowInstance } from '@xyflow/react';
 import { FolderOpen, X } from 'lucide-react';
-import type { EquipmentTemplate } from '@stageplot/shared';
+import {
+  CABLE_COLOR_PALETTE,
+  getCableColor,
+  getCableTypeKey,
+  getCableTypeLabel,
+  getDefaultCableColor,
+  routeOrthogonalConnections,
+  type CableColorMap,
+  type CanvasArea,
+  type EquipmentTemplate
+} from '@stageplot/shared';
 import { EquipmentLibrary } from './components/EquipmentLibrary';
 import { EquipmentNode } from './components/EquipmentNode';
+import { AreaNode } from './components/AreaNode';
+import { OrthogonalEdge } from './components/OrthogonalEdge';
 import { PropertiesInspector } from './components/PropertiesInspector';
 import { PatchEditor } from './components/PatchEditor';
 import { Toolbar } from './components/Toolbar';
 import { createEmptyProject, useEditorStore } from './stores/editorStore';
 import { createProject, duplicateProject, getProject, listProjects, saveProject } from './services/projectApi';
+import { createProjectFile, parseProjectFile } from './services/projectFile';
 
-const nodeTypes = { equipment: EquipmentNode };
+const nodeTypes = { equipment: EquipmentNode, area: AreaNode };
+const edgeTypes = { orthogonal: OrthogonalEdge };
+const nodeLabelsStorageKey = 'stageplot-show-node-labels';
+const legacyConnectionLabelsStorageKey = 'stageplot-show-connection-labels';
+const cableStyleStorageKey = 'stageplot-cable-style';
+const defaultCableStyle = { minimumLaneSpacing: 12, lineWeight: 1.5, cableColors: {} };
+const minimumAllowedLaneSpacing = 8;
+const maximumAllowedLaneSpacing = 32;
+const minimumAllowedLineWeight = 0.5;
+const maximumAllowedLineWeight = 3;
+
+interface CableStyleSettings {
+  minimumLaneSpacing: number;
+  lineWeight: number;
+  cableColors: CableColorMap;
+}
+
+function readShowNodeLabels(): boolean {
+  try {
+    const savedValue = window.localStorage.getItem(nodeLabelsStorageKey);
+    if (savedValue !== null) return savedValue !== 'false';
+
+    const legacyValue = window.localStorage.getItem(legacyConnectionLabelsStorageKey);
+    if (legacyValue !== null) {
+      window.localStorage.setItem(nodeLabelsStorageKey, legacyValue);
+      window.localStorage.removeItem(legacyConnectionLabelsStorageKey);
+      return legacyValue !== 'false';
+    }
+
+    return true;
+  } catch (error) {
+    console.error('Could not read the node label preference', error);
+    return true;
+  }
+}
+
+function readCableStyle(): CableStyleSettings {
+  try {
+    const stored = window.localStorage.getItem(cableStyleStorageKey);
+    if (!stored) return defaultCableStyle;
+    const value: unknown = JSON.parse(stored);
+    if (typeof value !== 'object' || value === null ||
+      !('minimumLaneSpacing' in value) || !('lineWeight' in value) ||
+      typeof value.minimumLaneSpacing !== 'number' || typeof value.lineWeight !== 'number') {
+      throw new Error('Stored cable style settings are invalid.');
+    }
+    if (!Number.isFinite(value.minimumLaneSpacing) ||
+      value.minimumLaneSpacing < minimumAllowedLaneSpacing ||
+      value.minimumLaneSpacing > maximumAllowedLaneSpacing ||
+      !Number.isFinite(value.lineWeight) ||
+      value.lineWeight < minimumAllowedLineWeight ||
+      value.lineWeight > maximumAllowedLineWeight) {
+      throw new Error('Stored cable style settings are outside supported limits.');
+    }
+    const rawCableColors = 'cableColors' in value ? value.cableColors : {};
+    if (typeof rawCableColors !== 'object' || rawCableColors === null || Array.isArray(rawCableColors)) {
+      throw new Error('Stored cable colors are invalid.');
+    }
+    const cableColors: CableColorMap = {};
+    for (const [type, color] of Object.entries(rawCableColors)) {
+      if (!type || type.length > 128 || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) {
+        throw new Error('Stored cable colors are invalid.');
+      }
+      cableColors[type] = color;
+    }
+    return {
+      minimumLaneSpacing: value.minimumLaneSpacing,
+      lineWeight: value.lineWeight,
+      cableColors
+    };
+  } catch (error) {
+    console.error('Could not read the cable style settings', error);
+    return defaultCableStyle;
+  }
+}
 
 function normalizeConnectorType(value: string): string {
   const type = value.trim().toUpperCase();
@@ -24,21 +111,131 @@ function normalizeConnectorType(value: string): string {
 }
 
 export default function App() {
-  const { project, selectedEquipmentId, gridEnabled, setProject, addEquipment, updateEquipment, selectEquipment, selectConnection, addConnection, removeConnection, setSaving, undo, redo } = useEditorStore();
+  const {
+    project,
+    selectedEquipmentId,
+    selectedAreaId,
+    gridEnabled,
+    setProject,
+    addEquipment,
+    updateEquipment,
+    addArea,
+    updateArea,
+    selectEquipment,
+    selectArea,
+    selectConnection,
+    addConnection,
+    removeConnection,
+    setSaving,
+    undo,
+    redo
+  } = useEditorStore();
   const [openDialog, setOpenDialog] = useState(false);
+  const [showNodeLabels, setShowNodeLabels] = useState(readShowNodeLabels);
+  const [cableStyle, setCableStyle] = useState(readCableStyle);
   const reactFlowRef = useRef<ReactFlowInstance<Node, Edge> | null>(null);
+  const projectFileInputRef = useRef<HTMLInputElement | null>(null);
   const clipboardRef = useRef<typeof project.equipment[number] | null>(null);
   const [patchEditorOpen, setPatchEditorOpen] = useState(false);
   const [projectList, setProjectList] = useState<Array<{ id: string; name: string; venue: string }>>([]);
+  const [drawingArea, setDrawingArea] = useState(false);
+  const [areaPreview, setAreaPreview] = useState<CanvasArea | null>(null);
+  const areaDrawStart = useRef<{ pointerId: number; position: { x: number; y: number } } | null>(null);
+  const equipmentNodeCache = useRef(new Map<string, Node>());
 
-  const nodes = useMemo<Node[]>(() => project.equipment.map((item) => ({
-    id: item.id,
-    type: 'equipment',
-    position: { x: item.positionX, y: item.positionY },
-    selected: item.id === selectedEquipmentId,
-    data: { equipment: item },
-    style: { width: item.width, height: item.height, borderRadius: 6, border: '1px solid #566170', background: '#20262e' }
-  })), [project.equipment, selectedEquipmentId]);
+  const equipmentNodes = useMemo<Node[]>(() => {
+    const equipmentIds = new Set(project.equipment.map((item) => item.id));
+    for (const id of equipmentNodeCache.current.keys()) {
+      if (!equipmentIds.has(id)) equipmentNodeCache.current.delete(id);
+    }
+
+    return project.equipment.map((item) => {
+      const selected = item.id === selectedEquipmentId;
+      const cachedNode = equipmentNodeCache.current.get(item.id);
+      if (cachedNode?.data.equipment === item && cachedNode.selected === selected) return cachedNode;
+
+      const node: Node = {
+        id: item.id,
+        type: 'equipment',
+        position: { x: item.positionX, y: item.positionY },
+        selected,
+        data: { equipment: item },
+        style: { width: item.width, height: item.height, borderRadius: 6, border: '1px solid #566170', background: '#20262e' },
+        width: item.width,
+        height: item.height,
+        zIndex: selected ? 1000 : 1
+      };
+      equipmentNodeCache.current.set(item.id, node);
+      return node;
+    });
+  }, [project.equipment, selectedEquipmentId]);
+
+  const nodes = useMemo<Node[]>(() => [
+    ...project.areas.map((area) => ({
+      id: area.id,
+      type: 'area',
+      position: { x: area.positionX, y: area.positionY },
+      selected: area.id === selectedAreaId,
+      data: { area },
+      width: area.width,
+      height: area.height,
+      zIndex: -1,
+      dragHandle: '.area-node-label'
+    })),
+    ...(areaPreview ? [{
+      id: 'area-drawing-preview',
+      type: 'area',
+      position: { x: areaPreview.positionX, y: areaPreview.positionY },
+      data: { area: areaPreview, preview: true },
+      width: Math.max(1, areaPreview.width),
+      height: Math.max(1, areaPreview.height),
+      zIndex: -1,
+      selectable: false,
+      draggable: false,
+      connectable: false
+    }] : []),
+    ...equipmentNodes
+  ], [project.areas, selectedAreaId, areaPreview, equipmentNodes]);
+
+  const cableTypes = useMemo(() => {
+    const labelsByKey = new Map<string, string>();
+    for (const connection of project.connections) {
+      const label = getCableTypeLabel(connection.cableType);
+      const key = getCableTypeKey(label);
+      if (!labelsByKey.has(key)) labelsByKey.set(key, label);
+    }
+    return [...labelsByKey.values()].sort((a, b) => a.localeCompare(b));
+  }, [project.connections]);
+
+  const connectionLanes = useMemo(() => {
+    const equipmentById = new Map(project.equipment.map((item) => [item.id, item]));
+    const routes = project.connections.flatMap((connection) => {
+      const source = equipmentById.get(connection.sourceEquipment);
+      const destination = equipmentById.get(connection.destinationEquipment);
+      if (!source || !destination) return [];
+      const sourceConnectorIndex = source.connectors.findIndex((connector) => connector.id === connection.sourceConnector);
+      const destinationConnectorIndex = destination.connectors.findIndex((connector) => connector.id === connection.destinationConnector);
+      if (sourceConnectorIndex < 0 || destinationConnectorIndex < 0) return [];
+      return [{
+        id: connection.id,
+        sourceX: source.positionX + source.width,
+        sourceY: source.positionY + source.height * ((sourceConnectorIndex + 1) / (source.connectors.length + 1)),
+        targetX: destination.positionX,
+        targetY: destination.positionY + destination.height * ((destinationConnectorIndex + 1) / (destination.connectors.length + 1))
+      }];
+    });
+    return routeOrthogonalConnections(
+      routes,
+      project.equipment.map((item) => ({
+        id: item.id,
+        positionX: item.positionX,
+        positionY: item.positionY,
+        width: item.width,
+        height: item.height
+      })),
+      cableStyle.minimumLaneSpacing
+    );
+  }, [project.equipment, project.connections, cableStyle.minimumLaneSpacing]);
 
   const edges = useMemo<Edge[]>(() => project.connections.map((connection) => ({
     id: connection.id,
@@ -46,19 +243,105 @@ export default function App() {
     target: connection.destinationEquipment,
     sourceHandle: `${connection.sourceConnector}:source`,
     targetHandle: `${connection.destinationConnector}:target`,
-    type: 'smoothstep',
+    type: 'orthogonal',
+    data: { path: connectionLanes.get(connection.id) },
     animated: connection.signalType.toLowerCase().includes('network'),
     label: connection.label || connection.cableType,
     labelStyle: { fill: '#cbd5e1', fontSize: 10 },
     labelBgStyle: { fill: '#171b21', fillOpacity: 0.95 },
-    style: { stroke: '#45a29e', strokeWidth: 2 }
-  })), [project.connections]);
+    style: { stroke: getCableColor(connection.cableType, cableStyle.cableColors), strokeWidth: cableStyle.lineWeight }
+  })), [project.connections, connectionLanes, cableStyle.lineWeight, cableStyle.cableColors]);
 
   const onNodesChange: OnNodesChange = useCallback((changes) => {
     for (const change of changes) {
-      if (change.type === 'position' && change.position) updateEquipment(change.id, { positionX: change.position.x, positionY: change.position.y });
+      if (change.type === 'position' && change.position) {
+        if (project.areas.some((area) => area.id === change.id)) {
+          updateArea(change.id, { positionX: change.position.x, positionY: change.position.y });
+        } else {
+          updateEquipment(change.id, { positionX: change.position.x, positionY: change.position.y });
+        }
+      } else if (change.type === 'dimensions' && change.dimensions && project.areas.some((area) => area.id === change.id)) {
+        updateArea(change.id, {
+          width: Math.max(60, change.dimensions.width),
+          height: Math.max(40, change.dimensions.height)
+        });
+      }
     }
-  }, [updateEquipment]);
+  }, [project.areas, updateArea, updateEquipment]);
+
+  const getCanvasPosition = (event: React.PointerEvent<HTMLElement>) => {
+    const position = reactFlowRef.current?.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    if (!position || !gridEnabled) return position;
+    return {
+      x: Math.round(position.x / 10) * 10,
+      y: Math.round(position.y / 10) * 10
+    };
+  };
+
+  const handleCanvasPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (!drawingArea || !(event.target instanceof Element) || !event.target.closest('.react-flow__pane')) return;
+    const position = getCanvasPosition(event);
+    if (!position) return;
+    event.preventDefault();
+    event.stopPropagation();
+    areaDrawStart.current = { pointerId: event.pointerId, position };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setAreaPreview({
+      id: 'area-drawing-preview',
+      label: 'Area',
+      positionX: position.x,
+      positionY: position.y,
+      width: 1,
+      height: 1,
+      lineStyle: 'dashed'
+    });
+  };
+
+  const handleCanvasPointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const start = areaDrawStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const position = getCanvasPosition(event);
+    if (!position) return;
+    setAreaPreview({
+      id: 'area-drawing-preview',
+      label: 'Area',
+      positionX: Math.min(start.position.x, position.x),
+      positionY: Math.min(start.position.y, position.y),
+      width: Math.abs(position.x - start.position.x),
+      height: Math.abs(position.y - start.position.y),
+      lineStyle: 'dashed'
+    });
+  };
+
+  const handleCanvasPointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const start = areaDrawStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const position = getCanvasPosition(event);
+    areaDrawStart.current = null;
+    setAreaPreview(null);
+    if (position) {
+      const width = Math.abs(position.x - start.position.x);
+      const height = Math.abs(position.y - start.position.y);
+      if (width >= 60 && height >= 40) {
+        addArea({
+          id: crypto.randomUUID(),
+          label: 'Area',
+          positionX: Math.min(start.position.x, position.x),
+          positionY: Math.min(start.position.y, position.y),
+          width,
+          height,
+          lineStyle: 'solid'
+        });
+        setDrawingArea(false);
+      }
+    }
+  };
+
+  const cancelCanvasPointer = (event: React.PointerEvent<HTMLElement>) => {
+    if (areaDrawStart.current?.pointerId !== event.pointerId) return;
+    areaDrawStart.current = null;
+    setAreaPreview(null);
+  };
 
   const onConnect = useCallback((connection: { source: string; sourceHandle: string | null; target: string; targetHandle: string | null }) => {
     if (!connection.sourceHandle || !connection.targetHandle || connection.source === connection.target) return;
@@ -147,6 +430,50 @@ export default function App() {
     }
   };
 
+  const handleExportProject = () => {
+    try {
+      const file = new Blob([createProjectFile(project)], { type: 'application/json' });
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      const fileName = project.name.trim().replace(/[^a-z0-9-_]+/gi, '-') || 'stageplot-project';
+      anchor.href = url;
+      anchor.download = `${fileName}.stageplot.json`;
+      document.body.appendChild(anchor);
+      try {
+        anchor.click();
+      } finally {
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (error) {
+      console.error(error);
+      alert(error instanceof Error ? error.message : 'Could not export project file');
+    }
+  };
+
+  const handleImportProject = async (file: File) => {
+    try {
+      const importedProject = parseProjectFile(await file.text());
+      const hasCurrentProject = Boolean(
+        project.id || project.name !== 'Untitled Production' || project.venue || project.date ||
+        project.client || project.notes || project.logoDataUrl || project.equipment.length ||
+        project.areas.length || project.connections.length || project.patchEntries.length
+      );
+      if (hasCurrentProject && !window.confirm('Importing this file will replace the current editor contents. The imported project will be saved as a new project. Continue?')) {
+        return;
+      }
+      setProject(importedProject);
+      setOpenDialog(false);
+      setPatchEditorOpen(false);
+      setDrawingArea(false);
+      setAreaPreview(null);
+      areaDrawStart.current = null;
+    } catch (error) {
+      console.error(error);
+      alert(error instanceof Error ? error.message : 'Could not import project file');
+    }
+  };
+
   const handleOpen = async () => {
     try {
       setProjectList(await listProjects());
@@ -162,7 +489,16 @@ export default function App() {
       setSaving(true);
       const saved = project.id ? await saveProject(project) : await createProject(project);
       setProject(saved);
-      const response = await fetch(`/api/v1/projects/${encodeURIComponent(saved.id)}/pdf`);
+      const query = new URLSearchParams({
+        showNodeLabels: String(showNodeLabels),
+        minimumLaneSpacing: String(cableStyle.minimumLaneSpacing),
+        lineWeight: String(cableStyle.lineWeight),
+        cableColors: JSON.stringify(Object.fromEntries(cableTypes.map((type) => [
+          getCableTypeKey(type),
+          getCableColor(type, cableStyle.cableColors)
+        ])))
+      });
+      const response = await fetch(`/api/v1/projects/${encodeURIComponent(saved.id)}/pdf?${query}`);
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { error?: string } | null;
         throw new Error(body?.error || `PDF export failed (${response.status})`);
@@ -182,6 +518,57 @@ export default function App() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleNodeLabels = () => {
+    const next = !showNodeLabels;
+    try {
+      window.localStorage.setItem(nodeLabelsStorageKey, String(next));
+      setShowNodeLabels(next);
+    } catch (error) {
+      console.error('Could not save the node label preference', error);
+      alert('Could not save the label setting. The current setting was not changed.');
+    }
+  };
+
+  const handleCableStyleChange = useCallback((updates: Partial<CableStyleSettings>) => {
+    const next = { ...cableStyle, ...updates };
+    try {
+      window.localStorage.setItem(cableStyleStorageKey, JSON.stringify(next));
+      setCableStyle(next);
+    } catch (error) {
+      console.error('Could not save cable style settings', error);
+      alert('Could not save cable style settings. The current settings were not changed.');
+    }
+  }, [cableStyle]);
+
+  useEffect(() => {
+    const nextColors = { ...cableStyle.cableColors };
+    const assignedColors = new Set(Object.values(nextColors).map((color) => color.toUpperCase()));
+    let changed = false;
+
+    for (const cableType of cableTypes) {
+      const key = getCableTypeKey(cableType);
+      if (nextColors[key]) continue;
+      let color = getDefaultCableColor(cableType);
+      if (assignedColors.has(color.toUpperCase())) {
+        color = CABLE_COLOR_PALETTE.find((candidate) => !assignedColors.has(candidate.toUpperCase())) ?? color;
+      }
+      nextColors[key] = color;
+      assignedColors.add(color.toUpperCase());
+      changed = true;
+    }
+
+    if (changed) handleCableStyleChange({ cableColors: nextColors });
+  }, [cableTypes, cableStyle.cableColors, handleCableStyleChange]);
+
+  const handleCableColorChange = (cableType: string, color: string) => {
+    handleCableStyleChange({
+      cableColors: {
+        ...cableStyle.cableColors,
+        [getCableTypeKey(cableType)]: color.toUpperCase()
+      }
+    });
   };
 
   const handleCsv = async () => {
@@ -257,22 +644,77 @@ export default function App() {
 
   return (
     <main className="flex h-full flex-col bg-ink">
-      <Toolbar onNew={() => setProject(createEmptyProject())} onSave={handleSave} onOpen={handleOpen} onPatch={() => setPatchEditorOpen(true)} onPdf={handlePdf} onCsv={handleCsv} onDuplicate={handleDuplicate} />
+      <Toolbar
+        onNew={() => setProject(createEmptyProject())}
+        onSave={handleSave}
+        onOpen={handleOpen}
+        showNodeLabels={showNodeLabels}
+        onToggleNodeLabels={handleToggleNodeLabels}
+        minimumLaneSpacing={cableStyle.minimumLaneSpacing}
+        lineWeight={cableStyle.lineWeight}
+        cableTypes={cableTypes}
+        cableColors={cableStyle.cableColors}
+        onMinimumLaneSpacingChange={(value) => handleCableStyleChange({ minimumLaneSpacing: value })}
+        onLineWeightChange={(value) => handleCableStyleChange({ lineWeight: value })}
+        onCableColorChange={handleCableColorChange}
+        onResetCableColors={() => handleCableStyleChange({ cableColors: {} })}
+        onImportProject={() => projectFileInputRef.current?.click()}
+        onExportProject={handleExportProject}
+        onPatch={() => setPatchEditorOpen(true)}
+        onPdf={handlePdf}
+        onCsv={handleCsv}
+        onDuplicate={handleDuplicate}
+        onDrawArea={() => {
+          setDrawingArea((active) => !active);
+          areaDrawStart.current = null;
+          setAreaPreview(null);
+          selectEquipment(null);
+          selectArea(null);
+          selectConnection(null);
+        }}
+        drawingArea={drawingArea}
+      />
+      <input
+        ref={projectFileInputRef}
+        className="hidden"
+        type="file"
+        accept=".json,application/json"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleImportProject(file);
+          event.target.value = '';
+        }}
+      />
       <div className="flex min-h-0 flex-1">
         <EquipmentLibrary onAdd={(template) => addTemplate(template)} />
-        <section className="min-w-0 flex-1" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}>
+        <section
+          className="min-w-0 flex-1"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={handleDrop}
+          onPointerDownCapture={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={cancelCanvasPointer}
+        >
           <ReactFlow
+            className={[
+              drawingArea ? 'area-draw-mode' : '',
+              showNodeLabels ? '' : 'hide-node-labels'
+            ].filter(Boolean).join(' ') || undefined}
+            elevateNodesOnSelect={false}
             nodes={nodes}
             edges={edges}
+            edgeTypes={edgeTypes}
             nodeTypes={nodeTypes}
             onInit={(instance) => { reactFlowRef.current = instance; }}
             onNodesChange={onNodesChange}
             onConnect={onConnect}
-            onNodeClick={(_event, node) => selectEquipment(node.id)}
+            onNodeClick={(_event, node) => node.type === 'area' ? selectArea(node.id) : selectEquipment(node.id)}
             onEdgeClick={(_event, edge) => selectConnection(edge.id)}
             onEdgesDelete={(deletedEdges) => deletedEdges.forEach((edge) => removeConnection(edge.id))}
             onPaneClick={() => {
               selectEquipment(null);
+              selectArea(null);
               selectConnection(null);
             }}
             fitView

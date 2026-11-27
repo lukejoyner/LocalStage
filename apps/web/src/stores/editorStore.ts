@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import type { Connection, Equipment, PatchEntry, Project } from '@stageplot/shared';
+import type { CanvasArea, Connection, Equipment, PatchEntry, Project } from '@stageplot/shared';
 
 interface EditorState {
   project: Project;
   selectedEquipmentId: string | null;
+  selectedAreaId: string | null;
   selectedConnectionId: string | null;
   gridEnabled: boolean;
   saving: boolean;
@@ -12,7 +13,11 @@ interface EditorState {
   addEquipment: (equipment: Equipment) => void;
   updateEquipment: (id: string, updates: Partial<Equipment>) => void;
   removeEquipment: (id: string) => void;
+  addArea: (area: CanvasArea) => void;
+  updateArea: (id: string, updates: Partial<CanvasArea>) => void;
+  removeArea: (id: string) => void;
   selectEquipment: (id: string | null) => void;
+  selectArea: (id: string | null) => void;
   addConnection: (connection: Connection) => void;
   updateConnection: (id: string, updates: Partial<Connection>) => void;
   removeConnection: (id: string) => void;
@@ -44,6 +49,7 @@ export const createEmptyProject = (): Project => ({
   client: '',
   notes: '',
   equipment: [],
+  areas: [],
   connections: [],
   patchEntries: []
 });
@@ -51,10 +57,11 @@ export const createEmptyProject = (): Project => ({
 export const useEditorStore = create<EditorState>((set) => ({
   project: createEmptyProject(),
   selectedEquipmentId: null,
+  selectedAreaId: null,
   selectedConnectionId: null,
   gridEnabled: true,
   saving: false,
-  setProject: (project) => set({ project, selectedEquipmentId: null, selectedConnectionId: null }),
+  setProject: (project) => set({ project, selectedEquipmentId: null, selectedAreaId: null, selectedConnectionId: null }),
   updateProjectField: (field, value) => set((state) => ({
     project: { ...state.project, [field]: value }
   })),
@@ -76,7 +83,24 @@ export const useEditorStore = create<EditorState>((set) => ({
     },
     selectedEquipmentId: null
   })),
-  selectEquipment: (selectedEquipmentId) => set({ selectedEquipmentId, selectedConnectionId: null }),
+  addArea: (area) => set((state) => ({
+    project: { ...state.project, areas: [...state.project.areas, area] },
+    selectedEquipmentId: null,
+    selectedAreaId: area.id,
+    selectedConnectionId: null
+  })),
+  updateArea: (id, updates) => set((state) => ({
+    project: {
+      ...state.project,
+      areas: state.project.areas.map((area) => area.id === id ? { ...area, ...updates } : area)
+    }
+  })),
+  removeArea: (id) => set((state) => ({
+    project: { ...state.project, areas: state.project.areas.filter((area) => area.id !== id) },
+    selectedAreaId: null
+  })),
+  selectEquipment: (selectedEquipmentId) => set({ selectedEquipmentId, selectedAreaId: null, selectedConnectionId: null }),
+  selectArea: (selectedAreaId) => set({ selectedEquipmentId: null, selectedAreaId, selectedConnectionId: null }),
   addConnection: (connection) => set((state) => ({
     project: { ...state.project, connections: [...state.project.connections, connection] },
     selectedConnectionId: connection.id,
@@ -92,7 +116,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     project: { ...state.project, connections: state.project.connections.filter((item) => item.id !== id) },
     selectedConnectionId: null
   })),
-  selectConnection: (selectedConnectionId) => set({ selectedConnectionId, selectedEquipmentId: null }),
+  selectConnection: (selectedConnectionId) => set({ selectedConnectionId, selectedEquipmentId: null, selectedAreaId: null }),
   toggleGrid: () => set((state) => ({ gridEnabled: !state.gridEnabled })),
   setSaving: (saving) => set({ saving }),
   setPatchEntries: (patchEntries) => set((state) => ({ project: { ...state.project, patchEntries } })),
@@ -111,7 +135,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   renumberPatchEntries: (start = 1) => set((state) => ({
     project: {
       ...state.project,
-      patchEntries: state.project.patchEntries.map((entry, index) => ({ ...entry, channelNumber: start + index }))
+      patchEntries: state.project.patchEntries.map((entry, index) => ({ ...entry, channelNumber: String(start + index) }))
     }
   })),
   canUndo: false,
@@ -122,7 +146,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     historyFuture.push(structuredClone(state.project));
     historyApplying = true;
     previousProject = previous;
-    const next = { project: previous, selectedEquipmentId: null, selectedConnectionId: null, canUndo: historyPast.length > 0, canRedo: true };
+    const next = { project: previous, selectedEquipmentId: null, selectedAreaId: null, selectedConnectionId: null, canUndo: historyPast.length > 0, canRedo: true };
     queueMicrotask(() => { historyApplying = false; });
     return next;
   }),
@@ -132,7 +156,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     historyPast.push(structuredClone(state.project));
     historyApplying = true;
     previousProject = nextProject;
-    const next = { project: nextProject, selectedEquipmentId: null, selectedConnectionId: null, canUndo: true, canRedo: historyFuture.length > 0 };
+    const next = { project: nextProject, selectedEquipmentId: null, selectedAreaId: null, selectedConnectionId: null, canUndo: true, canRedo: historyFuture.length > 0 };
     queueMicrotask(() => { historyApplying = false; });
     return next;
   }),
@@ -151,7 +175,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const destinationConnector = destination?.connectors.find((connector) => connector.id === connection.destinationConnector);
       return {
         id: connection.id,
-        channelNumber: index + 1,
+        channelNumber: String(index + 1),
         source: `${source?.name || 'Unknown'}${sourceConnector ? ` / ${sourceConnector.label}` : ''}`,
         destination: `${destination?.name || 'Unknown'}${destinationConnector ? ` / ${destinationConnector.label}` : ''}`,
         cableType: connection.cableType,

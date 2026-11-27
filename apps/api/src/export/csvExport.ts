@@ -1,6 +1,6 @@
 import type { PatchEntry } from '@stageplot/shared';
 
-const headers = ['Channel', 'Source', 'Destination', 'Cable Type', 'Signal Type', 'Notes'];
+const headers = ['Patch #', 'From', 'To', 'Cable Type', 'Signal Type', 'Notes'];
 
 function escapeCsv(value: string | number): string {
   const text = String(value);
@@ -11,7 +11,7 @@ export function createPatchCsv(entries: PatchEntry[]): string {
   const rows = [
     headers,
     ...[...entries]
-      .sort((a, b) => a.channelNumber - b.channelNumber)
+      .sort((a, b) => a.channelNumber.localeCompare(b.channelNumber, undefined, { numeric: true, sensitivity: 'base' }))
       .map((entry) => [
         entry.channelNumber,
         entry.source,
@@ -59,21 +59,26 @@ export function parsePatchCsv(csv: string): PatchEntry[] {
   if (records.length < 2) throw new Error('CSV must include a header row and at least one patch row');
 
   const normalizedHeaders = records[0].map((value) => value.trim().toLowerCase());
-  const required = ['channel', 'source', 'destination', 'cable type', 'signal type'];
-  const missing = required.filter((header) => !normalizedHeaders.includes(header));
+  const index = (name: string) => normalizedHeaders.indexOf(name);
+  const patchNumberIndex = ['patch #', 'patch number', 'channel'].map(index).find((columnIndex) => columnIndex >= 0) ?? -1;
+  const fromIndex = ['from', 'source'].map(index).find((columnIndex) => columnIndex >= 0) ?? -1;
+  const toIndex = ['to', 'destination'].map(index).find((columnIndex) => columnIndex >= 0) ?? -1;
+  const missing = [
+    ...(patchNumberIndex < 0 ? ['Patch #'] : []),
+    ...(fromIndex < 0 ? ['From'] : []),
+    ...(toIndex < 0 ? ['To'] : []),
+    ...(['cable type', 'signal type'].filter((header) => index(header) < 0))
+  ];
   if (missing.length > 0) throw new Error(`CSV is missing required columns: ${missing.join(', ')}`);
 
-  const index = (name: string) => normalizedHeaders.indexOf(name);
   return records.slice(1).map((values, rowIndex) => {
-    const channel = Number(values[index('channel')]?.trim());
-    if (!Number.isInteger(channel) || channel < 1) {
-      throw new Error(`Row ${rowIndex + 2}: Channel must be a positive integer`);
-    }
+    const patchNumber = values[patchNumberIndex]?.trim() ?? '';
+    if (!patchNumber || patchNumber.length > 32) throw new Error(`Row ${rowIndex + 2}: Patch # must contain 1 to 32 characters`);
     return {
       id: crypto.randomUUID(),
-      channelNumber: channel,
-      source: values[index('source')]?.trim() ?? '',
-      destination: values[index('destination')]?.trim() ?? '',
+      channelNumber: patchNumber,
+      source: values[fromIndex]?.trim() ?? '',
+      destination: values[toIndex]?.trim() ?? '',
       cableType: values[index('cable type')]?.trim() ?? '',
       signalType: values[index('signal type')]?.trim() ?? '',
       notes: index('notes') >= 0 ? values[index('notes')]?.trim() ?? '' : ''
