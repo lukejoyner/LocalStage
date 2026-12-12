@@ -11,7 +11,7 @@ interface PdfExportOptions {
 export function createStagePlotPdf(project: Project, options: PdfExportOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const showNodeLabels = options.showNodeLabels ?? true;
-    const minimumLaneSpacing = options.minimumLaneSpacing ?? 12;
+    const minimumLaneSpacing = Math.max(options.minimumLaneSpacing ?? 12, 8);
     const lineWeight = options.lineWeight ?? 1.5;
     const pdfLineWeight = lineWeight * (2 / 3);
     const document = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, info: { Title: `${project.name} Stage Plot` } });
@@ -55,10 +55,12 @@ export function createStagePlotPdf(project: Project, options: PdfExportOptions =
       if (!source || !destination) return [];
       return [{
         id: connection.id,
-        sourceX: source.positionX + source.width,
+        sourceX: source.positionX + (source.outputSide === 'left' ? 0 : source.width),
         sourceY: source.positionY + source.height * connectorRatio(source, connection.sourceConnector),
-        targetX: destination.positionX,
-        targetY: destination.positionY + destination.height * connectorRatio(destination, connection.destinationConnector)
+        sourceSide: source.outputSide ?? 'right',
+        targetX: destination.positionX + (destination.inputSide === 'right' ? destination.width : 0),
+        targetY: destination.positionY + destination.height * connectorRatio(destination, connection.destinationConnector),
+        targetSide: destination.inputSide ?? 'left'
       }];
     });
     const connectionPaths = routeOrthogonalConnections(
@@ -128,41 +130,84 @@ export function createStagePlotPdf(project: Project, options: PdfExportOptions =
       y: offsetY + (positionY - bounds.minY) * scale
     });
 
+    const areaPageNumbers = new Map(project.areas.map((area, index) => [area.id, index + 2]));
+    const containsArea = (outer: typeof project.areas[number], inner: typeof project.areas[number]) =>
+      inner.positionX >= outer.positionX &&
+      inner.positionY >= outer.positionY &&
+      inner.positionX + inner.width <= outer.positionX + outer.width &&
+      inner.positionY + inner.height <= outer.positionY + outer.height &&
+      (inner.positionX > outer.positionX ||
+        inner.positionY > outer.positionY ||
+        inner.positionX + inner.width < outer.positionX + outer.width ||
+        inner.positionY + inner.height < outer.positionY + outer.height);
+    const parentAreaById = new Map<string, string>();
     for (const area of project.areas) {
-      const topLeft = mapPoint(area.positionX, area.positionY);
-      const width = area.width * scale;
-      const height = area.height * scale;
+      const parents = project.areas
+        .filter((candidate) => candidate.id !== area.id && containsArea(candidate, area))
+        .sort((a, b) => a.width * a.height - b.width * b.height);
+      if (parents[0]) parentAreaById.set(area.id, parents[0].id);
+    }
+    const containsEquipmentCenter = (area: typeof project.areas[number], equipment: typeof project.equipment[number]) => {
+      const centerX = equipment.positionX + equipment.width / 2;
+      const centerY = equipment.positionY + equipment.height / 2;
+      return centerX >= area.positionX && centerX <= area.positionX + area.width &&
+        centerY >= area.positionY && centerY <= area.positionY + area.height;
+    };
+
+    const drawArea = (
+      area: typeof project.areas[number],
+      point: typeof mapPoint,
+      areaScale: number,
+      pageNumber?: number,
+      asBlock = false
+    ) => {
+      const topLeft = point(area.positionX, area.positionY);
+      const width = area.width * areaScale;
+      const height = area.height * areaScale;
       document.save();
-      document.lineWidth(1.5).strokeColor('#327e7b').fillColor('#45a29e').fillOpacity(0.06);
+      document.lineWidth(1.5).strokeColor('#327e7b');
+      if (asBlock) {
+        document.fillColor('#dce5eb').roundedRect(topLeft.x, topLeft.y, width, height, 5).fill();
+      } else {
+        document.fillColor('#45a29e').fillOpacity(0.06).roundedRect(topLeft.x, topLeft.y, width, height, 8).fill();
+      }
       if (area.lineStyle === 'dashed') document.dash(6, { space: 4 });
-      document.roundedRect(topLeft.x, topLeft.y, width, height, 8).fillAndStroke();
+      document.roundedRect(topLeft.x, topLeft.y, width, height, asBlock ? 5 : 8).stroke();
       if (area.lineStyle === 'dashed') document.undash();
       document.restore();
-      document.fillColor('#164e63').fontSize(Math.max(7, 9 * scale)).text(
-        area.label || 'Area',
-        topLeft.x + 8,
+      const pageReference = pageNumber === undefined ? undefined : `p.${pageNumber}`;
+      const label = pageReference && width < 70
+        ? pageReference
+        : `${area.label || 'Area'}${pageReference ? ` · ${pageReference}` : ''}`;
+      const inset = asBlock ? 4 : 8;
+      const fontSize = asBlock || width < 70
+        ? Math.max(5, Math.min(8, width / 5))
+        : Math.max(7, 9 * areaScale);
+      document.fillColor('#164e63').fontSize(fontSize).text(
+        label,
+        topLeft.x + inset,
         topLeft.y + 6,
-        { width: Math.max(1, width - 16), ellipsis: true }
+        { width: Math.max(1, width - inset * 2), ellipsis: true }
       );
-    }
+    };
 
-    for (const connection of project.connections) {
+    const drawConnection = (connection: typeof project.connections[number], point: typeof mapPoint) => {
       const route = connectionPaths.get(connection.id);
-      if (!route?.length) continue;
-      const mappedRoute = route.map((point) => mapPoint(point.x, point.y));
+      if (!route?.length) return;
+      const mappedRoute = route.map((routePoint) => point(routePoint.x, routePoint.y));
       const path = document.strokeColor(getCableColor(connection.cableType, options.cableColors))
         .lineWidth(pdfLineWeight)
         .moveTo(mappedRoute[0].x, mappedRoute[0].y);
       for (const point of mappedRoute.slice(1)) path.lineTo(point.x, point.y);
       path.stroke();
-    }
+    };
 
-    for (const item of project.equipment) {
-      const topLeft = mapPoint(item.positionX, item.positionY);
+    const drawEquipment = (item: typeof project.equipment[number], point: typeof mapPoint, itemScale: number) => {
+      const topLeft = point(item.positionX, item.positionY);
       const x = topLeft.x;
       const y = topLeft.y;
-      const width = item.width * scale;
-      const height = item.height * scale;
+      const width = item.width * itemScale;
+      const height = item.height * itemScale;
       const colors: Record<string, string> = { Audio: '#164e63', Video: '#312e81', Lighting: '#7c2d12', Network: '#166534' };
       document.fillColor(colors[item.category] || '#475569').roundedRect(x, y, width, height, 4).fill();
       if (item.imageDataUrl?.startsWith('data:image/')) {
@@ -180,29 +225,112 @@ export function createStagePlotPdf(project: Project, options: PdfExportOptions =
 
       item.connectors.forEach((connector, connectorIndex) => {
         const handleY = y + height * ((connectorIndex + 1) / (item.connectors.length + 1));
+        const inputOnLeft = (item.inputSide ?? 'left') === 'left';
+        const outputOnLeft = (item.outputSide ?? 'right') === 'left';
         if (connector.direction === 'input' || connector.direction === 'bidirectional') {
-          document.fillColor('#d6a84b').circle(x, handleY, Math.max(2.5, 4 * scale)).fill();
+          const handleX = inputOnLeft ? x : x + width;
+          document.fillColor('#d6a84b').circle(handleX, handleY, Math.max(2.5, 4 * itemScale)).fill();
           if (showNodeLabels) {
-            document.fillColor('#7c2d12').fontSize(Math.max(5, 7 * scale)).text(
+            document.fillColor('#7c2d12').fontSize(Math.max(5, 7 * itemScale)).text(
               `${connector.label} · ${connector.connectorType}`,
-              Math.max(36, x - 58),
+              inputOnLeft ? Math.max(36, x - 58) : x + width + 6,
               handleY - 3,
-              { width: Math.min(54, Math.max(20, x - 38)), align: 'right', ellipsis: true }
+              inputOnLeft
+                ? { width: Math.min(54, Math.max(20, x - 38)), align: 'right', ellipsis: true }
+                : { width: Math.min(54, Math.max(20, 796 - (x + width))), align: 'left', ellipsis: true }
             );
           }
         }
         if (connector.direction === 'output' || connector.direction === 'bidirectional') {
-          document.fillColor('#45a29e').circle(x + width, handleY, Math.max(2.5, 4 * scale)).fill();
+          const handleX = outputOnLeft ? x : x + width;
+          document.fillColor('#45a29e').circle(handleX, handleY, Math.max(2.5, 4 * itemScale)).fill();
           if (showNodeLabels) {
-            document.fillColor('#166534').fontSize(Math.max(5, 7 * scale)).text(
+            document.fillColor('#166534').fontSize(Math.max(5, 7 * itemScale)).text(
               `${connector.label} · ${connector.connectorType}`,
-              x + width + 6,
+              outputOnLeft ? Math.max(36, x - 58) : x + width + 6,
               handleY - 3,
-              { width: Math.min(54, 796 - (x + width)), align: 'left', ellipsis: true }
+              outputOnLeft
+                ? { width: Math.min(54, Math.max(20, x - 38)), align: 'right', ellipsis: true }
+                : { width: Math.min(54, Math.max(20, 796 - (x + width))), align: 'left', ellipsis: true }
             );
           }
         }
       });
+    };
+
+    const equipmentById = new Map(project.equipment.map((item) => [item.id, item]));
+    const topLevelAreas = project.areas.filter((area) => !parentAreaById.has(area.id));
+    const overviewChildAreas = topLevelAreas.flatMap((area) =>
+      project.areas.filter((candidate) => parentAreaById.get(candidate.id) === area.id)
+    );
+    for (const area of topLevelAreas) {
+      drawArea(area, mapPoint, scale, areaPageNumbers.get(area.id));
+    }
+
+    for (const connection of project.connections) {
+      const source = equipmentById.get(connection.sourceEquipment);
+      const destination = equipmentById.get(connection.destinationEquipment);
+      if (!source || !destination) continue;
+      const sourceChild = overviewChildAreas.find((child) => containsEquipmentCenter(child, source));
+      const destinationChild = overviewChildAreas.find((child) => containsEquipmentCenter(child, destination));
+      if (sourceChild && sourceChild.id === destinationChild?.id) continue;
+      drawConnection(connection, mapPoint);
+    }
+    for (const item of project.equipment) {
+      if (overviewChildAreas.some((area) => containsEquipmentCenter(area, item))) continue;
+      drawEquipment(item, mapPoint, scale);
+    }
+    for (const child of overviewChildAreas) {
+      drawArea(child, mapPoint, scale, areaPageNumbers.get(child.id), true);
+    }
+
+    for (const area of project.areas) {
+      const pageNumber = areaPageNumbers.get(area.id)!;
+      const childAreas = project.areas.filter((candidate) => parentAreaById.get(candidate.id) === area.id);
+      const padding = 15;
+      const areaScale = Math.min(
+        (canvasWidth - padding * 2) / area.width,
+        (canvasHeight - padding * 2) / area.height
+      );
+      const renderedWidth = area.width * areaScale;
+      const renderedHeight = area.height * areaScale;
+      const areaOffsetX = canvasLeft + padding + (canvasWidth - padding * 2 - renderedWidth) / 2;
+      const areaOffsetY = canvasTop + padding + (canvasHeight - padding * 2 - renderedHeight) / 2;
+      const areaMapPoint = (positionX: number, positionY: number) => ({
+        x: areaOffsetX + (positionX - area.positionX) * areaScale,
+        y: areaOffsetY + (positionY - area.positionY) * areaScale
+      });
+
+      document.addPage({ size: 'A4', layout: 'landscape', margin: 36 });
+      drawHeader(`${project.name} - ${area.label || 'Area'} (Page ${pageNumber})`);
+      document.fillColor('#f8fafc').rect(canvasLeft, canvasTop, canvasWidth, canvasHeight).fill();
+      document.save();
+      document.rect(canvasLeft, canvasTop, canvasWidth, canvasHeight).clip();
+      drawArea(area, areaMapPoint, areaScale);
+
+      for (const connection of project.connections) {
+        const source = equipmentById.get(connection.sourceEquipment);
+        const destination = equipmentById.get(connection.destinationEquipment);
+        if (!source || !destination) continue;
+        const sourceInArea = containsEquipmentCenter(area, source);
+        const destinationInArea = containsEquipmentCenter(area, destination);
+        if (!sourceInArea && !destinationInArea) continue;
+        const sourceChild = childAreas.find((child) => containsEquipmentCenter(child, source));
+        const destinationChild = childAreas.find((child) => containsEquipmentCenter(child, destination));
+        if (sourceChild && sourceChild.id === destinationChild?.id) continue;
+        drawConnection(connection, areaMapPoint);
+      }
+
+      for (const item of project.equipment) {
+        if (!containsEquipmentCenter(area, item) ||
+          childAreas.some((child) => containsEquipmentCenter(child, item))) continue;
+        drawEquipment(item, areaMapPoint, areaScale);
+      }
+      for (const child of childAreas) {
+        drawArea(child, areaMapPoint, areaScale, areaPageNumbers.get(child.id), true);
+      }
+      document.restore();
+      document.strokeColor('#98a4b3').lineWidth(1).rect(canvasLeft, canvasTop, canvasWidth, canvasHeight).stroke();
     }
 
     document.addPage({ size: 'A4', layout: 'landscape', margin: 36 });

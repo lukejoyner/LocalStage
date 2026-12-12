@@ -1,3 +1,4 @@
+import type { ConnectorSide } from '@stageplot/shared';
 import { useEditorStore } from '../stores/editorStore';
 
 export function PropertiesInspector() {
@@ -63,6 +64,28 @@ export function PropertiesInspector() {
           <label className="field-label">Model
             <input className="field-input" value={selectedEquipment.model ?? ''} onChange={(event) => updateEquipment(selectedEquipment.id, { model: event.target.value })} />
           </label>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            <label className="field-label">Input side
+              <select
+                className="field-input"
+                value={selectedEquipment.inputSide}
+                onChange={(event) => updateEquipment(selectedEquipment.id, { inputSide: event.target.value as ConnectorSide })}
+              >
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </select>
+            </label>
+            <label className="field-label">Output side
+              <select
+                className="field-input"
+                value={selectedEquipment.outputSide}
+                onChange={(event) => updateEquipment(selectedEquipment.id, { outputSide: event.target.value as ConnectorSide })}
+              >
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </select>
+            </label>
+          </div>
           <label className="field-label">Equipment image
             {selectedEquipment.imageDataUrl && (
               <img className="mt-1 h-20 w-full rounded border border-line bg-ink object-contain" src={selectedEquipment.imageDataUrl} alt="" />

@@ -29,7 +29,7 @@ const nodeLabelsStorageKey = 'stageplot-show-node-labels';
 const legacyConnectionLabelsStorageKey = 'stageplot-show-connection-labels';
 const cableStyleStorageKey = 'stageplot-cable-style';
 const defaultCableStyle = { minimumLaneSpacing: 12, lineWeight: 1.5, cableColors: {} };
-const minimumAllowedLaneSpacing = 8;
+const minimumAllowedLaneSpacing = 4;
 const maximumAllowedLaneSpacing = 32;
 const minimumAllowedLineWeight = 0.5;
 const maximumAllowedLineWeight = 3;
@@ -218,10 +218,12 @@ export default function App() {
       if (sourceConnectorIndex < 0 || destinationConnectorIndex < 0) return [];
       return [{
         id: connection.id,
-        sourceX: source.positionX + source.width,
+        sourceX: source.positionX + (source.outputSide === 'left' ? 0 : source.width),
         sourceY: source.positionY + source.height * ((sourceConnectorIndex + 1) / (source.connectors.length + 1)),
-        targetX: destination.positionX,
-        targetY: destination.positionY + destination.height * ((destinationConnectorIndex + 1) / (destination.connectors.length + 1))
+        sourceSide: source.outputSide ?? 'right',
+        targetX: destination.positionX + (destination.inputSide === 'right' ? destination.width : 0),
+        targetY: destination.positionY + destination.height * ((destinationConnectorIndex + 1) / (destination.connectors.length + 1)),
+        targetSide: destination.inputSide ?? 'left'
       }];
     });
     return routeOrthogonalConnections(
@@ -391,6 +393,8 @@ export default function App() {
       positionX: position.x,
       positionY: position.y,
       rotation: 0,
+      inputSide: 'left',
+      outputSide: 'right',
       width: template.width,
       height: template.height,
       notes: '',

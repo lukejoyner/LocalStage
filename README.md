@@ -2,6 +2,21 @@
 
 A full-stack web application built with AI assistance for creating live-production stage plots and patch information.
 
+**Development version:** 1.1.0 (unreleased) · **Latest release:** [v1.0.0](https://github.com/lukejoyner/LocalStage/releases/tag/v1.0.0) · [Public GitHub repository](https://github.com/lukejoyner/LocalStage)
+
+## Version history
+
+### v1.1.0 (unreleased)
+
+- Configurable left/right input and output connector sides
+- Cleaner parallel cable routing with adjustable lane spacing
+- A PDF wiring detail page for each area, with nested areas shown as referenced blocks
+
+### [v1.0.0](https://github.com/lukejoyner/LocalStage/releases/tag/v1.0.0) (2026-11-27)
+
+- Initial stable release of Local Stage
+- Obstacle-aware cable routing, custom equipment import/export, labeled areas, patching, and project JSON import/export
+
 ## Phase 1 Status
 
 Implemented:
@@ -47,6 +62,7 @@ Implemented:
 
 - Server-side PDF generation with PDFKit
 - Multi-page output for stage plot, equipment legend, and patch/signal-flow information
+- One wiring detail page per defined area, with nested areas shown as page-referenced blocks
 - Company logo upload and logo placement in the PDF header
 - Signal and cable visualization on the exported stage plot
 - Toolbar PDF export that saves unsaved projects before download
@@ -152,8 +168,8 @@ npm --version
 Install Git for Windows and Node.js, then open PowerShell, clone the repository, install dependencies, and start the web app and API:
 
 ```powershell
-git clone https://github.com/lukejoyner/StagePlot-Pro.git
-Set-Location StagePlot-Pro
+git clone https://github.com/lukejoyner/LocalStage.git
+Set-Location LocalStage
 npm install
 npm run dev
 ```
@@ -167,8 +183,8 @@ Alternatively, after cloning, double-click `Start-StagePlot.bat` to install depe
 Install Node.js. If Git is not installed, install the Xcode Command Line Tools with `xcode-select --install` or install Git from the official site. Then open Terminal and run:
 
 ```sh
-git clone https://github.com/lukejoyner/StagePlot-Pro.git
-cd StagePlot-Pro
+git clone https://github.com/lukejoyner/LocalStage.git
+cd LocalStage
 npm install
 npm run dev
 ```
@@ -180,8 +196,8 @@ Open `http://localhost:5173` in your browser. Press `Control+C` in Terminal to s
 Install Git from your distribution's package manager (for example, `sudo apt install git` on Debian/Ubuntu). Install Node.js 20 or newer with npm 10 or newer from nodejs.org or a Node.js version manager; distribution packages may provide older versions. Then run these commands in a terminal:
 
 ```sh
-git clone https://github.com/lukejoyner/StagePlot-Pro.git
-cd StagePlot-Pro
+git clone https://github.com/lukejoyner/LocalStage.git
+cd LocalStage
 npm install
 npm run dev
 ```

@@ -2,6 +2,7 @@ export type EquipmentCategory = 'Audio' | 'Video' | 'Lighting' | 'Network';
 
 export type ConnectorDirection = 'input' | 'output' | 'bidirectional';
 export type ConnectorKind = 'standard' | 'trunk';
+export type ConnectorSide = 'left' | 'right';
 
 export interface Connector {
   id: string;
@@ -23,6 +24,8 @@ export interface Equipment {
   positionX: number;
   positionY: number;
   rotation: number;
+  inputSide: ConnectorSide;
+  outputSide: ConnectorSide;
   width: number;
   height: number;
   notes: string;
@@ -65,8 +68,10 @@ export interface OrthogonalRouteInput {
   id: string;
   sourceX: number;
   sourceY: number;
+  sourceSide?: ConnectorSide;
   targetX: number;
   targetY: number;
+  targetSide?: ConnectorSide;
 }
 
 export interface OrthogonalObstacleInput {
@@ -259,10 +264,23 @@ export function routeOrthogonalConnections(
   const laneYs = allocateOrthogonalLaneYs(routes, minimumSpacing);
   const routed = new Map<string, OrthogonalRoutePoint[]>();
   const routedSegments: RoutedSegment[] = [];
+  const orderedRoutes = [...routes].sort((a, b) =>
+    a.sourceY - b.sourceY ||
+    a.targetY - b.targetY ||
+    a.sourceX - b.sourceX ||
+    a.targetX - b.targetX ||
+    a.id.localeCompare(b.id)
+  );
 
-  for (const route of routes) {
-    const sourceStub = { x: route.sourceX + clearance, y: route.sourceY };
-    const targetStub = { x: route.targetX - clearance, y: route.targetY };
+  for (const route of orderedRoutes) {
+    const sourceStub = {
+      x: route.sourceX + (route.sourceSide === 'left' ? -clearance : clearance),
+      y: route.sourceY
+    };
+    const targetStub = {
+      x: route.targetX + (route.targetSide === 'right' ? clearance : -clearance),
+      y: route.targetY
+    };
     const outerPadding = Math.max(24, minimumSpacing * 4);
     const routeBounds = {
       left: Math.min(sourceStub.x, targetStub.x) - outerPadding,
@@ -344,6 +362,14 @@ export function routeOrthogonalConnections(
         const nextX = xs[neighbor.xIndex];
         const nextY = ys[neighbor.yIndex];
         const isHorizontal = neighbor.direction === 1;
+        if (current.state === startState && isHorizontal &&
+          (route.sourceSide === 'left' ? nextX >= currentX : nextX <= currentX)) {
+          continue;
+        }
+        if (neighbor.yIndex * xs.length + neighbor.xIndex === targetCell && isHorizontal &&
+          (route.targetSide === 'right' ? nextX >= currentX : nextX <= currentX)) {
+          continue;
+        }
         if (isHorizontal
           ? relevantObstacles.some((obstacle) =>
             currentY > obstacle.top && currentY < obstacle.bottom &&
@@ -495,7 +521,7 @@ function routeSpacingPenalty(
       const verticalMinY = Math.min(verticalSegment.start.y, verticalSegment.end.y);
       const verticalMaxY = Math.max(verticalSegment.start.y, verticalSegment.end.y);
       if (crossX >= horizontalMinX && crossX <= horizontalMaxX && crossY >= verticalMinY && crossY <= verticalMaxY) {
-        penalty += minimumSpacing * 2;
+        penalty += minimumSpacing * 16;
       }
     }
   }

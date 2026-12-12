@@ -91,12 +91,13 @@ export function Toolbar({
               <input
                 className="mt-2 w-full accent-teal-400"
                 type="range"
-                min={8}
+                min={4}
                 max={32}
                 step={2}
                 value={minimumLaneSpacing}
                 onChange={(event) => onMinimumLaneSpacingChange(Number(event.target.value))}
               />
+              <span className="mt-1 block text-[10px] text-slate-500">PDF uses at least 8 units for print readability.</span>
             </label>
             <label className="block text-xs text-slate-300">
               <span className="flex justify-between">

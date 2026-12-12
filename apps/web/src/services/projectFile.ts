@@ -4,6 +4,7 @@ import type {
   Connector,
   ConnectorDirection,
   ConnectorKind,
+  ConnectorSide,
   Equipment,
   EquipmentCategory,
   PatchEntry,
@@ -15,6 +16,7 @@ const projectFileVersion = 1;
 const equipmentCategories: EquipmentCategory[] = ['Audio', 'Video', 'Lighting', 'Network'];
 const connectorDirections: ConnectorDirection[] = ['input', 'output', 'bidirectional'];
 const connectorKinds: ConnectorKind[] = ['standard', 'trunk'];
+const connectorSides: ConnectorSide[] = ['left', 'right'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -71,6 +73,10 @@ function parseEquipment(value: unknown, path: string): Equipment {
   if (!equipmentCategories.includes(category as EquipmentCategory)) invalid(`${path}.category`);
   if (!Array.isArray(value.connectors)) invalid(`${path}.connectors`, 'must be an array');
   const imageDataUrl = value.imageDataUrl === undefined ? '' : stringField(value.imageDataUrl, `${path}.imageDataUrl`);
+  const inputSide = value.inputSide === undefined ? 'left' : stringField(value.inputSide, `${path}.inputSide`);
+  const outputSide = value.outputSide === undefined ? 'right' : stringField(value.outputSide, `${path}.outputSide`);
+  if (!connectorSides.includes(inputSide as ConnectorSide)) invalid(`${path}.inputSide`);
+  if (!connectorSides.includes(outputSide as ConnectorSide)) invalid(`${path}.outputSide`);
   return {
     id: stringField(value.id, `${path}.id`),
     name: stringField(value.name, `${path}.name`),
@@ -81,6 +87,8 @@ function parseEquipment(value: unknown, path: string): Equipment {
     positionX: numberField(value.positionX, `${path}.positionX`),
     positionY: numberField(value.positionY, `${path}.positionY`),
     rotation: numberField(value.rotation, `${path}.rotation`),
+    inputSide: inputSide as ConnectorSide,
+    outputSide: outputSide as ConnectorSide,
     width: positiveNumberField(value.width, `${path}.width`),
     height: positiveNumberField(value.height, `${path}.height`),
     notes: stringField(value.notes, `${path}.notes`),

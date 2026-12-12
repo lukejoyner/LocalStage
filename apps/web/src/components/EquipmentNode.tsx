@@ -3,6 +3,14 @@ import type { Equipment } from '@stageplot/shared';
 
 export function EquipmentNode({ data, selected }: NodeProps) {
   const equipment = data.equipment as Equipment;
+  const inputPosition = equipment.inputSide === 'right' ? Position.Right : Position.Left;
+  const outputPosition = equipment.outputSide === 'left' ? Position.Left : Position.Right;
+  const inputLabelClass = equipment.inputSide === 'right'
+    ? 'left-full ml-3 text-amber-200'
+    : 'right-full mr-3 text-amber-200';
+  const outputLabelClass = equipment.outputSide === 'left'
+    ? 'right-full mr-3 text-[#45a29e]'
+    : 'left-full ml-3 text-[#45a29e]';
 
   return (
     <div
@@ -35,7 +43,7 @@ export function EquipmentNode({ data, selected }: NodeProps) {
             )}
             {(connector.direction === 'input' || connector.direction === 'bidirectional') && (
               <span
-                className="equipment-node-label pointer-events-none absolute right-full mr-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-amber-200"
+                className={`equipment-node-label pointer-events-none absolute ${inputLabelClass} -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px]`}
                 style={{ top }}
               >
                 {connector.label} · {connector.connectorType}
@@ -44,7 +52,7 @@ export function EquipmentNode({ data, selected }: NodeProps) {
             {(connector.direction === 'output' || connector.direction === 'bidirectional') && (
               <Handle
                 type="source"
-                position={Position.Right}
+                position={outputPosition}
                 id={`${connector.id}:source`}
                 style={{ top, background: '#45a29e', width: 10, height: 10, border: '2px solid #101318' }}
                 title={`${connector.label} (${connector.connectorType})`}
@@ -52,7 +60,7 @@ export function EquipmentNode({ data, selected }: NodeProps) {
             )}
             {(connector.direction === 'output' || connector.direction === 'bidirectional') && (
               <span
-                className="equipment-node-label pointer-events-none absolute left-full ml-3 -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px] text-[#45a29e]"
+                className={`equipment-node-label pointer-events-none absolute ${outputLabelClass} -translate-y-1/2 whitespace-nowrap rounded bg-[#101318]/95 px-1.5 py-0.5 text-[8px]`}
                 style={{ top }}
               >
                 {connector.label} · {connector.connectorType}
@@ -61,7 +69,7 @@ export function EquipmentNode({ data, selected }: NodeProps) {
             {(connector.direction === 'input' || connector.direction === 'bidirectional') && (
               <Handle
                 type="target"
-                position={Position.Left}
+                position={inputPosition}
                 id={`${connector.id}:target`}
                 style={{ top, background: '#d6a84b', width: 10, height: 10, border: '2px solid #101318' }}
                 title={`${connector.label} (${connector.connectorType})`}

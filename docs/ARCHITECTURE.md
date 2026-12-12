@@ -19,7 +19,7 @@ Local Stage is a production tool for maintaining stage plots and patch records a
 ## 3. Monorepo Layout
 
 ```text
-stageplot-pro/
+LocalStage/
 ├── package.json
 ├── apps/
 │   ├── web/                 # React application

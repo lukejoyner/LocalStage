@@ -47,6 +47,8 @@ db.exec(`
     position_x REAL NOT NULL,
     position_y REAL NOT NULL,
     rotation REAL NOT NULL DEFAULT 0,
+    input_side TEXT NOT NULL DEFAULT 'left',
+    output_side TEXT NOT NULL DEFAULT 'right',
     width REAL NOT NULL,
     height REAL NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
@@ -115,6 +117,12 @@ const equipmentColumns = db.prepare('PRAGMA table_info(equipment)').all() as Arr
 if (!equipmentColumns.some((column) => column.name === 'image_data_url')) {
   db.exec("ALTER TABLE equipment ADD COLUMN image_data_url TEXT NOT NULL DEFAULT ''");
 }
+if (!equipmentColumns.some((column) => column.name === 'input_side')) {
+  db.exec("ALTER TABLE equipment ADD COLUMN input_side TEXT NOT NULL DEFAULT 'left'");
+}
+if (!equipmentColumns.some((column) => column.name === 'output_side')) {
+  db.exec("ALTER TABLE equipment ADD COLUMN output_side TEXT NOT NULL DEFAULT 'right'");
+}
 
 const connectorColumns = db.prepare('PRAGMA table_info(connectors)').all() as Array<{ name: string }>;
 if (!connectorColumns.some((column) => column.name === 'kind')) {
@@ -157,6 +165,8 @@ const equipmentSchema = z.object({
   positionX: z.number(),
   positionY: z.number(),
   rotation: z.number().default(0),
+  inputSide: z.enum(['left', 'right']).default('left'),
+  outputSide: z.enum(['left', 'right']).default('right'),
   width: z.number().positive(),
   height: z.number().positive(),
   notes: z.string().default(''),
@@ -223,6 +233,8 @@ function getProject(id: string): Project | undefined {
       positionX: item.position_x,
       positionY: item.position_y,
       rotation: item.rotation,
+      inputSide: item.input_side || 'left',
+      outputSide: item.output_side || 'right',
       width: item.width,
       height: item.height,
       notes: item.notes,
@@ -330,10 +342,11 @@ function saveProject(input: z.infer<typeof projectSchema>): Project {
 
     for (const item of project.equipment) {
       db.prepare(`INSERT INTO equipment
-        (id, project_id, name, category, equipment_type, manufacturer, model, position_x, position_y, rotation, width, height, notes, image_data_url)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (id, project_id, name, category, equipment_type, manufacturer, model, position_x, position_y, rotation, input_side, output_side, width, height, notes, image_data_url)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
           item.id, id, item.name, item.category, item.equipmentType, item.manufacturer, item.model,
-          item.positionX, item.positionY, item.rotation, item.width, item.height, item.notes, item.imageDataUrl
+          item.positionX, item.positionY, item.rotation, item.inputSide, item.outputSide,
+          item.width, item.height, item.notes, item.imageDataUrl
         );
       for (const connector of item.connectors) {
         db.prepare(`INSERT INTO connectors (id, equipment_id, label, connector_type, direction, kind, trunk_channels)
@@ -526,7 +539,7 @@ app.get('/api/v1/projects/:id/pdf', async (request, response, next) => {
     const minimumLaneSpacing = request.query.minimumLaneSpacing === undefined ? 12 : Number(request.query.minimumLaneSpacing);
     const lineWeight = request.query.lineWeight === undefined ? 1.5 : Number(request.query.lineWeight);
     const cableColors = request.query.cableColors === undefined ? {} : parseCableColorMap(request.query.cableColors);
-    if (!Number.isFinite(minimumLaneSpacing) || minimumLaneSpacing < 8 || minimumLaneSpacing > 32 ||
+    if (!Number.isFinite(minimumLaneSpacing) || minimumLaneSpacing < 4 || minimumLaneSpacing > 32 ||
       !Number.isFinite(lineWeight) || lineWeight < 0.5 || lineWeight > 3) {
       return response.status(400).json({ error: 'Invalid cable style settings' });
     }
